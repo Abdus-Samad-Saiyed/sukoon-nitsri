@@ -1576,7 +1576,7 @@ class ReasonSlotsView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
         else:
-            from_date = timezone.now().date()
+            from_date = timezone.localdate()
 
         user_id_filter = request.query_params.get("user_id")
         if user_id_filter:
@@ -1706,9 +1706,8 @@ class ReasonSlotsView(APIView):
                                     break
                                 continue
 
-                        # Use doctor's timezone for slot times
-                        doctor_timezone = practitioner.timezone or settings.TIME_ZONE
-                        doctor_tz = ZoneInfo(doctor_timezone)
+                        # Lock slot generation to IST (Asia/Kolkata)
+                        doctor_tz = ZoneInfo("Asia/Kolkata")
                         slot_start_aware = current_datetime.replace(tzinfo=doctor_tz)
                         slot_end_aware = slot_end_datetime.replace(tzinfo=doctor_tz)
 
@@ -1750,31 +1749,16 @@ class ReasonSlotsView(APIView):
 
                         current_time = slot_end_time
 
-        # Convert slots to patient's timezone
-        if request.user.is_authenticated:
-            patient_timezone = request.user.timezone or settings.TIME_ZONE
-        else:
-            patient_timezone = request.query_params.get("timezone") or settings.TIME_ZONE
-        try:
-            patient_tz = ZoneInfo(patient_timezone)
-        except Exception:
-            patient_tz = ZoneInfo(settings.TIME_ZONE)
-
+        # Lock returned slots to IST (Asia/Kolkata)
+        ist_tz = ZoneInfo("Asia/Kolkata")
 
         slots_data = []
         for slot in available_slots:
-            # Get the practitioner for this slot to know their timezone
-            practitioner = next(p for p in practitioners if p.id == slot.user_id)
-            doctor_timezone = practitioner.timezone or settings.TIME_ZONE
-            doctor_tz = ZoneInfo(doctor_timezone)
+            slot_start_dt = datetime.combine(slot.date, slot.start_time).replace(tzinfo=ist_tz)
+            slot_end_dt = datetime.combine(slot.date, slot.end_time).replace(tzinfo=ist_tz)
 
-            # Create datetime in doctor's timezone
-            slot_start_dt = datetime.combine(slot.date, slot.start_time).replace(tzinfo=doctor_tz)
-            slot_end_dt = datetime.combine(slot.date, slot.end_time).replace(tzinfo=doctor_tz)
-
-            # Convert to patient's timezone
-            slot_start_patient = slot_start_dt.astimezone(patient_tz)
-            slot_end_patient = slot_end_dt.astimezone(patient_tz)
+            slot_start_patient = slot_start_dt.astimezone(ist_tz)
+            slot_end_patient = slot_end_dt.astimezone(ist_tz)
 
             slots_data.append({
                 "date": slot_start_patient.date().isoformat(),

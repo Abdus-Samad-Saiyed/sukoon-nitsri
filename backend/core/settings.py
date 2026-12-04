@@ -265,7 +265,7 @@ LOCALE_PATHS = [
     BASE_DIR / "locale",
 ]
 
-TIME_ZONE = os.getenv("DEFAULT_TIME_ZONE", "UTC")
+TIME_ZONE = os.getenv("DEFAULT_TIME_ZONE", "Asia/Kolkata")
 
 USE_I18N = True
 

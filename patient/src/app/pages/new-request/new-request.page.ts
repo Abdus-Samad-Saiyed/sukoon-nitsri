@@ -434,7 +434,12 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (slots) => {
-          this.availableSlots.set(slots);
+          const now = Date.now();
+          const upcomingSlots = slots.filter(slot => {
+            const slotIso = `${slot.date}T${slot.start_time}+05:30`;
+            return new Date(slotIso).getTime() > now;
+          });
+          this.availableSlots.set(upcomingSlots);
           this.isLoading.set(false);
         },
         error: () => {
@@ -674,7 +679,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
 
     let expectedAt: string;
     if (slot) {
-      expectedAt = `${slot.date}T${slot.start_time}`;
+      expectedAt = `${slot.date}T${slot.start_time}+05:30`;
     } else {
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);

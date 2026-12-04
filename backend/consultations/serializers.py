@@ -1544,55 +1544,30 @@ class RequestSerializer(CustomFieldsMixin, serializers.ModelSerializer):
 
     def validate_expected_at(self, value):
         """
-        Validate and convert expected_at to the user's timezone.
-
-        When the frontend sends a datetime, it may be in the user's local timezone
-        but DRF automatically converts it to settings.TIME_ZONE (usually UTC).
-        We need to reinterpret this datetime as being in the user's timezone instead.
+        Validate expected_at in IST (Asia/Kolkata) and reject past time slots.
         """
         if not value:
             return value
 
-        user = self.context["request"].user
-        user_timezone = user.timezone or settings.TIME_ZONE
-
-        # DRF automatically converts naive datetimes to timezone-aware using settings.TIME_ZONE
-        # If the datetime is in settings.TIME_ZONE, we need to reinterpret it
-        # as being in the user's local timezone instead
+        ist_tz = ZoneInfo("Asia/Kolkata")
 
         if timezone.is_naive(value):
-            # If still naive, localize to user's timezone
-            user_tz = ZoneInfo(user_timezone)
             from datetime import datetime as dt
             aware_dt = dt(
                 value.year, value.month, value.day,
                 value.hour, value.minute, value.second,
                 value.microsecond,
-                tzinfo=user_tz
+                tzinfo=ist_tz,
             )
-            return aware_dt
+        else:
+            aware_dt = value.astimezone(ist_tz)
 
-        # If the datetime is already timezone-aware in UTC/settings timezone,
-        # reinterpret it as being in the user's timezone
-        # (i.e., "14:00 UTC" should be interpreted as "14:00 in user's timezone")
-        server_tz = ZoneInfo(settings.TIME_ZONE)
-        user_tz = ZoneInfo(user_timezone)
-
-        # Check if the datetime is in the server's timezone
-        if value.tzinfo == server_tz or str(value.tzinfo) == str(server_tz):
-            # Reinterpret: take the date/time values and create a new datetime
-            # in the user's timezone
-            from datetime import datetime as dt
-            reinterpreted = dt(
-                value.year, value.month, value.day,
-                value.hour, value.minute, value.second,
-                value.microsecond,
-                tzinfo=user_tz
+        if aware_dt <= timezone.now():
+            raise serializers.ValidationError(
+                _("Cannot book a time slot in the past.")
             )
-            return reinterpreted
 
-        # If already in a different timezone (not server's), return as is
-        return value
+        return aware_dt
 
     def create(self, validated_data):
         reason_id = validated_data.pop("reason_id")

@@ -39,6 +39,7 @@
           },
           "configurations": {
             "production": {
+              "baseHref": "/practitioner/",
               "budgets": [
                 {
                   "type": "initial",
