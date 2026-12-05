@@ -579,7 +579,7 @@ verify_deployment() {
   if command -v curl >/dev/null 2>&1; then
     echo ""
     info "Checking local HTTP endpoints on http://127.0.0.1:${port} ..."
-    local paths=("/" "/en/admin/login/" "/patient/" "/practitioner/" "/api/health/")
+    local paths=("/" "/en/admin/login/" "/student/" "/counsellor/" "/api/health/")
     local failed=0
     for p in "${paths[@]}"; do
       local code

@@ -148,8 +148,8 @@ services:
       TENANT_PRIMARY_DOMAIN: ${TENANT_PRIMARY_DOMAIN:-sukoon.campus-nexus.online}
       TENANT_PATIENT_DOMAIN: ${TENANT_PATIENT_DOMAIN:-}
       TENANT_ADMIN_DOMAIN: ${TENANT_ADMIN_DOMAIN:-}
-      PRACTITIONER_BASE_URL: ${PRACTITIONER_BASE_URL:-https://sukoon.campus-nexus.online/practitioner}
-      PATIENT_BASE_URL: ${PATIENT_BASE_URL:-https://sukoon.campus-nexus.online/patient}
+      PRACTITIONER_BASE_URL: ${PRACTITIONER_BASE_URL:-https://sukoon.campus-nexus.online/counsellor}
+      PATIENT_BASE_URL: ${PATIENT_BASE_URL:-https://sukoon.campus-nexus.online/student}
       # Superuser, change the password before any real deployment
       SUPERUSER_EMAIL: ${SUPERUSER_EMAIL:-admin@example.com}
       SUPERUSER_PASSWORD: ${SUPERUSER_PASSWORD:-admin}
