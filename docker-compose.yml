@@ -295,6 +295,8 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      admin:
+        condition: service_started
       patient:
         condition: service_started
       practitioner:
