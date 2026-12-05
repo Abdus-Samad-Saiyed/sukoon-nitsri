@@ -93,6 +93,33 @@ LEGACY_APPOINTMENT_TITLES = {
     "Lab results review": "Progress check-in",
 }
 
+LEGACY_SAMPLE_PRACTITIONERS = {
+    "dr.martin@example.com": {
+        "email": "ananya.sharma@nitsri.ac.in",
+        "first_name": "Ananya",
+        "last_name": "Sharma",
+        "job_title": "Campus Counsellor",
+    },
+    "dr.bernard@example.com": {
+        "email": "aarav.mehta@nitsri.ac.in",
+        "first_name": "Aarav",
+        "last_name": "Mehta",
+        "job_title": "Student Wellness Counsellor",
+    },
+    "dr.duval@example.com": {
+        "email": "kavita.kaul@nitsri.ac.in",
+        "first_name": "Kavita",
+        "last_name": "Kaul",
+        "job_title": "Peer Support Coordinator",
+    },
+}
+
+LEGACY_MEDICAL_JOB_TITLES = {
+    "General Practitioner",
+    "Cardiologist",
+    "Dermatologist",
+}
+
 SUKOON_DEFAULT_REASONS = [
     {
         "name": "1-on-1 Counselling Session",
@@ -246,6 +273,30 @@ class Command(BaseCommand):
             city="Srinagar",
             country="India",
         )
+
+        # Normalize upstream sample doctor accounts and medical job titles
+        updated_practitioners = 0
+        for legacy_email, profile in LEGACY_SAMPLE_PRACTITIONERS.items():
+            user = User.objects.filter(email=legacy_email).first()
+            if not user:
+                continue
+            if not User.objects.filter(email=profile["email"]).exists():
+                user.email = profile["email"]
+            user.first_name = profile["first_name"]
+            user.last_name = profile["last_name"]
+            user.job_title = profile["job_title"]
+            user.timezone = "Asia/Kolkata"
+            user.save(
+                update_fields=["email", "first_name", "last_name", "job_title", "timezone"]
+            )
+            updated_practitioners += 1
+        updated_practitioners += User.objects.filter(
+            job_title__in=LEGACY_MEDICAL_JOB_TITLES
+        ).update(job_title="Campus Counsellor")
+        if updated_practitioners:
+            self.stdout.write(
+                f"Normalized {updated_practitioners} legacy practitioner profile(s)."
+            )
 
         # Ensure unified counselling team queue exists
         team_queue, _ = Queue.objects.get_or_create(name="NIT Srinagar Counselling Team")

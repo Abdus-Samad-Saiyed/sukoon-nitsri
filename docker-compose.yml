@@ -101,6 +101,23 @@ x-backend-env: &backend-env
   WHISPER_LIVE_URL: ${WHISPER_LIVE_URL:-ws://127.0.0.1:9090}
   WHISPER_LIVE_API_KEY: ${WHISPER_LIVE_API_KEY:-}
 
+  ## Tenant & public URLs (shared by api sync_sukoon and provision)
+  TENANT_SCHEMA: ${TENANT_SCHEMA:-sukoon}
+  TENANT_NAME: ${TENANT_NAME:-Sukoon @ NITSRI}
+  TENANT_PRIMARY_DOMAIN: ${TENANT_PRIMARY_DOMAIN:-sukoon.campus-nexus.online}
+  TENANT_PATIENT_DOMAIN: ${TENANT_PATIENT_DOMAIN:-}
+  TENANT_ADMIN_DOMAIN: ${TENANT_ADMIN_DOMAIN:-}
+  PRACTITIONER_BASE_URL: ${PRACTITIONER_BASE_URL:-https://sukoon.campus-nexus.online/counsellor}
+  PATIENT_BASE_URL: ${PATIENT_BASE_URL:-https://sukoon.campus-nexus.online/student}
+
+  ## LiveKit media server (must match livekit service LIVEKIT_KEYS)
+  LIVEKIT_URL: ${LIVEKIT_URL:-http://localhost:7880}
+  LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+  LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-devsecret-change-in-production-32chars}
+
+  ## Sender of the email messaging provider, falls back to EMAIL_HOST_USER
+  MESSAGING_FROM_EMAIL: ${MESSAGING_FROM_EMAIL:-}
+
 x-backend-image: &backend-image docker.io/iabsis/hcw6-backend:${TAG:-latest}
 
 x-backend-depends: &backend-depends
@@ -142,28 +159,9 @@ services:
     command: python manage.py bootstrap_tenant
     environment:
       <<: *backend-env
-      # Tenant and public URLs
-      TENANT_SCHEMA: ${TENANT_SCHEMA:-sukoon}
-      TENANT_NAME: ${TENANT_NAME:-Sukoon @ NITSRI}
-      TENANT_PRIMARY_DOMAIN: ${TENANT_PRIMARY_DOMAIN:-sukoon.campus-nexus.online}
-      TENANT_PATIENT_DOMAIN: ${TENANT_PATIENT_DOMAIN:-}
-      TENANT_ADMIN_DOMAIN: ${TENANT_ADMIN_DOMAIN:-}
-      PRACTITIONER_BASE_URL: ${PRACTITIONER_BASE_URL:-https://sukoon.campus-nexus.online/counsellor}
-      PATIENT_BASE_URL: ${PATIENT_BASE_URL:-https://sukoon.campus-nexus.online/student}
       # Superuser, change the password before any real deployment
       SUPERUSER_EMAIL: ${SUPERUSER_EMAIL:-admin@example.com}
       SUPERUSER_PASSWORD: ${SUPERUSER_PASSWORD:-admin}
-      # LiveKit media server, skipped when the three values are empty. The
-      # API key and secret are passed to both `provision` and `livekit`
-      # (via LIVEKIT_KEYS) from `.env`. Rotate them before any real deployment
-      # (LIVEKIT_API_SECRET must be >= 32 chars).
-      # LIVEKIT_URL is the address the browsers connect to, not an internal one:
-      # it has to be reachable from outside the compose network.
-      LIVEKIT_URL: ${LIVEKIT_URL:-http://localhost:7880}
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-devsecret-change-in-production-32chars}
-      # Sender of the email messaging provider, falls back to EMAIL_HOST_USER
-      MESSAGING_FROM_EMAIL: ${MESSAGING_FROM_EMAIL:-}
       # Keycloak / OpenID Connect, skipped when client id or server url is empty
       SSO_PROVIDER_ID: ${SSO_PROVIDER_ID:-openid}
       SSO_NAME: ${SSO_NAME:-Keycloak}

@@ -657,13 +657,13 @@ run_migrations() {
 
   if [ "${DO_MIGRATE}" = "yes" ]; then
     header "Applying database migrations"
-    "${DC[@]}" run --rm --no-deps migrate
+    "${DC[@]}" run --rm --no-deps migrate < /dev/null
     success "Database migrations finished."
   fi
 
   if [ "${DO_BOOTSTRAP}" = "yes" ]; then
     header "Running first-time tenant provisioning"
-    "${DC[@]}" run --rm --no-deps provision
+    "${DC[@]}" run --rm --no-deps provision < /dev/null
     success "Tenant bootstrap finished."
   fi
 }
@@ -721,7 +721,7 @@ sync_runtime() {
 
   wait_for_api
   header "Syncing LiveKit, URLs, and Sukoon data in database"
-  "${DC[@]}" exec -T api python manage.py sync_sukoon
+  "${DC[@]}" exec -T api python manage.py sync_sukoon < /dev/null
   success "Runtime sync completed."
 }
 
