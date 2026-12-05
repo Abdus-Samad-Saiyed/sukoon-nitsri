@@ -3,6 +3,7 @@ import { IUser } from '../../modules/user/models/user';
 export interface IBodyLogin {
   email: string;
   password: string;
+  portal?: 'practitioner';
 }
 
 export interface IResponseLogin {

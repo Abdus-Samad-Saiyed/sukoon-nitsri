@@ -124,6 +124,7 @@ export class Login implements OnInit {
       const body = {
         email: value.email,
         password: value.password,
+        portal: 'practitioner' as const,
       };
       this.adminAuthService.login(body).subscribe({
         next: res => {
@@ -134,7 +135,12 @@ export class Login implements OnInit {
           this.loadingButton = false;
 
           this.userService.getCurrentUser().subscribe({
-            next: () => {
+            next: user => {
+              if (user && !user.is_practitioner && !user.is_staff) {
+                this.adminAuthService.removeToken();
+                this.errorMessage = this.t.instant('login.practitionerOnly');
+                return;
+              }
               this.navigateAfterLogin();
             },
             error: () => {
@@ -142,9 +148,10 @@ export class Login implements OnInit {
             },
           });
         },
-        error: () => {
+        error: err => {
           this.loadingButton = false;
-          this.errorMessage = this.t.instant('login.authenticationFailed');
+          this.errorMessage =
+            err?.error?.detail || this.t.instant('login.authenticationFailed');
         },
       });
     } else {

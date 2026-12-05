@@ -30,6 +30,32 @@ export const redirectIfUnauthenticated: CanMatchFn = () => {
   return true;
 };
 
+export const requirePractitioner: CanActivateFn = async () => {
+  const token = localStorage.getItem('token');
+  if (!token) {
+    return true;
+  }
+
+  const userService = inject(UserService);
+  const authService = inject(Auth);
+  const router = inject(Router);
+
+  try {
+    let user = userService.currentUserValue;
+    if (!user) {
+      user = await firstValueFrom(userService.getCurrentUser());
+    }
+    if (user && !user.is_practitioner && !user.is_staff) {
+      authService.removeToken();
+      return router.createUrlTree([`/${RoutePaths.AUTH}`]);
+    }
+  } catch {
+    return true;
+  }
+
+  return true;
+};
+
 export const redirectIfFirstLogin: CanActivateFn = async () => {
   const token = localStorage.getItem('token');
   if (!token) {

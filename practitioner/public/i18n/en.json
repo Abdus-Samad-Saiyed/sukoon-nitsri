@@ -89,6 +89,7 @@
     "invalidEmail": "Invalid email address",
     "subtitle": "Practitioner portal for managing follow-ups and patient care.",
     "authenticationFailed": "Unable to log in with the provided credentials.",
+    "practitionerOnly": "This portal is for practitioners and counsellors only. Please use the Patient portal.",
     "changeRole": "Change role"
   },
   "profile": {

@@ -1803,6 +1803,19 @@ class LoginView(DjRestAuthLoginView):
                             {"detail": "Password login is disabled for patients. Please use an email or SMS code."},
                             status=status.HTTP_403_FORBIDDEN,
                         )
+        portal = (request.data.get("portal") or "").strip().lower()
+        if portal == "practitioner":
+            self.request = request
+            self.serializer = self.get_serializer(data=self.request.data)
+            self.serializer.is_valid(raise_exception=True)
+            user = self.serializer.validated_data.get("user")
+            if user is not None and not (user.is_practitioner or user.is_staff):
+                return Response(
+                    {"detail": "This portal is for practitioners and counsellors only. Please use the Patient portal."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            self.login()
+            return self.get_response()
         return super().post(request, *args, **kwargs)
 
 

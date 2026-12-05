@@ -5,6 +5,7 @@ import { RoutePaths } from './core/constants/routes';
 import {
   redirectIfAuthenticated,
   redirectIfUnauthenticated,
+  requirePractitioner,
   redirectIfTermsNotAccepted,
   redirectIfFirstLogin,
   redirectIfEncryptionNotActivated,
@@ -78,6 +79,7 @@ export const routes: Routes = [
       import('./modules/user/user-module').then(c => c.UserModule),
     canMatch: [redirectIfUnauthenticated],
     canActivate: [
+      requirePractitioner,
       redirectIfTermsNotAccepted,
       redirectIfFirstLogin,
       redirectIfEncryptionNotActivated,
