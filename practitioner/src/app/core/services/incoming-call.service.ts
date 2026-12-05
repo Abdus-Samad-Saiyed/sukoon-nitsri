@@ -88,8 +88,8 @@ export class IncomingCallService {
 
     this.currentNotification = new Notification(title, {
       body,
-      icon: '/images/logo.svg',
-      badge: '/images/logo.svg',
+      icon: 'images/logo.svg',
+      badge: 'images/logo.svg',
       tag: 'incoming-call',
       requireInteraction: true,
       silent: false,
@@ -254,8 +254,8 @@ export class IncomingCallService {
 
     const notification = new Notification(title, {
       body,
-      icon: '/images/logo.svg',
-      badge: '/images/logo.svg',
+      icon: 'images/logo.svg',
+      badge: 'images/logo.svg',
       tag: `request-assigned-${data.consultationId}`,
       requireInteraction: false,
       silent: false,

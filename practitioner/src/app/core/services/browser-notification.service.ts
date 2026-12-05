@@ -39,7 +39,7 @@ export class BrowserNotificationService {
 
     const notification = new Notification(title || 'New Notification', {
       body,
-      icon: '/svg/logo.svg',
+      icon: 'svg/logo.svg',
       tag: 'hcw-notification',
     });
 

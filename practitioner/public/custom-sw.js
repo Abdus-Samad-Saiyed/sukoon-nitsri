@@ -18,8 +18,8 @@ self.addEventListener('push', function (event) {
   var title = payload.title || 'HCW@Home';
   var options = {
     body: payload.body || '',
-    icon: payload.icon || '/icons/icon-192x192.png',
-    badge: payload.badge || '/icons/icon-72x72.png',
+    icon: payload.icon || './icons/icon-192x192.png',
+    badge: payload.badge || './icons/icon-72x72.png',
     data: payload.data || {},
     tag: 'hcw-notification-' + (payload.data && payload.data.message_id ? payload.data.message_id : Date.now()),
     renotify: true,
@@ -34,7 +34,7 @@ self.addEventListener('notificationclick', function (event) {
 
   var accessLink = event.notification.data && event.notification.data.access_link;
   if (!accessLink) {
-    event.waitUntil(clients.openWindow('/'));
+    event.waitUntil(clients.openWindow('./'));
     return;
   }
 

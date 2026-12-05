@@ -1,7 +1,7 @@
 {
   "name": "HCW@Home",
   "short_name": "HCW@Home",
-  "start_url": "/",
+  "start_url": "/patient/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#0e7490",

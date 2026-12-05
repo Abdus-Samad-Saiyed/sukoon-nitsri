@@ -99,7 +99,7 @@ export class IncomingCallService {
 
   private playRingtone(): void {
     try {
-      this.audioElement = new Audio('/assets/audio/ringtone.mp3');
+      this.audioElement = new Audio('assets/audio/ringtone.mp3');
       this.audioElement.loop = true;
       this.audioElement.play().catch(() => {});
     } catch {

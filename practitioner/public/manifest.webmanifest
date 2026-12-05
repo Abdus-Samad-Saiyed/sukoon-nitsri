@@ -1,7 +1,7 @@
 {
   "name": "HCW@Home Practitioner",
   "short_name": "HCW Practitioner",
-  "start_url": "/",
+  "start_url": "/practitioner/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#0891b2",
