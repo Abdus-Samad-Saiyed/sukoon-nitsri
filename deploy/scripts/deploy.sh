@@ -195,6 +195,154 @@ detect_docker() {
   fi
 }
 
+rand_hex() {
+  local bytes="$1"
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -hex "${bytes}"
+  else
+    head -c "${bytes}" /dev/urandom | od -An -tx1 | tr -d ' \n'
+  fi
+}
+
+set_env_var() {
+  local file="$1"
+  local key="$2"
+  local val="$3"
+  local tmp_file
+  tmp_file="$(mktemp)"
+
+  local formatted="${val}"
+  if [[ "${val}" == *[[:space:]]* ]] && [[ "${val}" != \"*\" ]]; then
+    formatted="\"${val}\""
+  fi
+
+  if grep -qE "^${key}=" "${file}" 2>/dev/null; then
+    awk -v k="${key}" -v v="${formatted}" '
+      BEGIN { done = 0 }
+      $0 ~ ("^" k "=") && !done { print k "=" v; done = 1; next }
+      { print }
+    ' "${file}" > "${tmp_file}"
+  else
+    cat "${file}" > "${tmp_file}"
+    printf "\n%s=%s\n" "${key}" "${formatted}" >> "${tmp_file}"
+  fi
+
+  mv "${tmp_file}" "${file}"
+}
+
+ensure_env_config() {
+  local env_file="${REPO_DIR}/.env"
+
+  if [ ! -f "${env_file}" ]; then
+    if [ -f "${REPO_DIR}/deploy/.env.example" ]; then
+      cp "${REPO_DIR}/deploy/.env.example" "${env_file}"
+      success "Created ${env_file} from deploy/.env.example."
+    else
+      touch "${env_file}"
+      warn "Created empty ${env_file}; populating Sukoon defaults."
+    fi
+  fi
+
+  set -a
+  # shellcheck disable=SC1091
+  . "${env_file}"
+  set +a
+
+  local changed=0
+
+  # Core Django secret
+  if [ -z "${DJANGOSECRET_KEY:-}" ] || [ "${DJANGOSECRET_KEY:-}" = "changeme" ] || [[ "${DJANGOSECRET_KEY:-}" == changeme* ]]; then
+    DJANGOSECRET_KEY="$(rand_hex 32)"
+    set_env_var "${env_file}" "DJANGOSECRET_KEY" "${DJANGOSECRET_KEY}"
+    info "Generated random DJANGOSECRET_KEY in .env."
+    changed=1
+  fi
+
+  # LiveKit API key + 48-char secret (required by --config /etc/livekit.yaml)
+  if [ -z "${LIVEKIT_API_KEY:-}" ] || [ "${LIVEKIT_API_KEY:-}" = "devkey" ] || [[ "${LIVEKIT_API_KEY:-}" == changeme* ]]; then
+    LIVEKIT_API_KEY="sukoon_$(rand_hex 6)"
+    set_env_var "${env_file}" "LIVEKIT_API_KEY" "${LIVEKIT_API_KEY}"
+    info "Generated random LIVEKIT_API_KEY in .env."
+    changed=1
+  fi
+
+  if [ -z "${LIVEKIT_API_SECRET:-}" ] || [ "${#LIVEKIT_API_SECRET}" -lt 32 ] || [ "${LIVEKIT_API_SECRET:-}" = "secret" ] || [[ "${LIVEKIT_API_SECRET:-}" == changeme* ]]; then
+    LIVEKIT_API_SECRET="$(rand_hex 24)"
+    set_env_var "${env_file}" "LIVEKIT_API_SECRET" "${LIVEKIT_API_SECRET}"
+    info "Generated random 48-char LIVEKIT_API_SECRET in .env."
+    changed=1
+  fi
+
+  # Only generate DB password automatically on a brand new Postgres volume
+  if [ ! -d "${REPO_DIR}/data/postgres_data" ] || [ -z "$(ls -A "${REPO_DIR}/data/postgres_data" 2>/dev/null || true)" ]; then
+    if [ -z "${DATABASE_PASSWORD:-}" ] || [ "${DATABASE_PASSWORD:-}" = "hcw" ]; then
+      DATABASE_PASSWORD="$(rand_hex 16)"
+      set_env_var "${env_file}" "DATABASE_PASSWORD" "${DATABASE_PASSWORD}"
+      info "Generated random DATABASE_PASSWORD for new database."
+      changed=1
+    fi
+  fi
+
+  # Standard Sukoon defaults & old subpath migration
+  local domain="${TENANT_PRIMARY_DOMAIN:-sukoon.campus-nexus.online}"
+  if [ -z "${TENANT_SCHEMA:-}" ]; then
+    set_env_var "${env_file}" "TENANT_SCHEMA" "sukoon"
+    changed=1
+  fi
+  if [ -z "${TENANT_NAME:-}" ]; then
+    set_env_var "${env_file}" "TENANT_NAME" "Sukoon @ NITSRI"
+    changed=1
+  fi
+  if [ -z "${TENANT_PRIMARY_DOMAIN:-}" ]; then
+    set_env_var "${env_file}" "TENANT_PRIMARY_DOMAIN" "${domain}"
+    changed=1
+  fi
+  if [ -z "${PRACTITIONER_BASE_URL:-}" ] || [[ "${PRACTITIONER_BASE_URL:-}" == */practitioner ]]; then
+    set_env_var "${env_file}" "PRACTITIONER_BASE_URL" "https://${domain}/counsellor"
+    info "Set PRACTITIONER_BASE_URL to https://${domain}/counsellor."
+    changed=1
+  fi
+  if [ -z "${PATIENT_BASE_URL:-}" ] || [[ "${PATIENT_BASE_URL:-}" == */patient ]]; then
+    set_env_var "${env_file}" "PATIENT_BASE_URL" "https://${domain}/student"
+    info "Set PATIENT_BASE_URL to https://${domain}/student."
+    changed=1
+  fi
+  if [ -z "${LIVEKIT_URL:-}" ]; then
+    set_env_var "${env_file}" "LIVEKIT_URL" "https://lk.campus-nexus.online"
+    changed=1
+  fi
+  if [ -z "${DEFAULT_TIME_ZONE:-}" ]; then
+    set_env_var "${env_file}" "DEFAULT_TIME_ZONE" "Asia/Kolkata"
+    changed=1
+  fi
+  if [ -z "${CSRF_TRUSTED_ORIGINS:-}" ]; then
+    set_env_var "${env_file}" "CSRF_TRUSTED_ORIGINS" "https://${domain}"
+    changed=1
+  fi
+  if [ -z "${ALLOWED_HOSTS:-}" ]; then
+    set_env_var "${env_file}" "ALLOWED_HOSTS" "${domain},localhost,127.0.0.1"
+    changed=1
+  fi
+  if [ -z "${DEBUG:-}" ]; then
+    set_env_var "${env_file}" "DEBUG" "False"
+    changed=1
+  fi
+  if [ -z "${GATEWAY_PORT:-}" ]; then
+    set_env_var "${env_file}" "GATEWAY_PORT" "8090"
+    changed=1
+  fi
+
+  chmod 600 "${env_file}" 2>/dev/null || true
+
+  if [ "${changed}" -eq 1 ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . "${env_file}"
+    set +a
+    success "Updated ${env_file} with generated keys and Sukoon defaults."
+  fi
+}
+
 preflight() {
   header "Checking server environment"
   cd "${REPO_DIR}"
@@ -214,43 +362,7 @@ preflight() {
   DEFAULT_REMOTE_URL="${current_remote}"
   DEFAULT_BRANCH="${current_branch}"
 
-  # Ensure .env exists before Compose evaluates variables
-  if [ ! -f "${REPO_DIR}/.env" ]; then
-    warn "No .env file found in ${REPO_DIR}."
-    if [ -f "${REPO_DIR}/deploy/.env.example" ]; then
-      if [ "${AUTO_YES}" = "yes" ]; then
-        error "Cannot run unattended without ${REPO_DIR}/.env. Copy deploy/.env.example to .env first."
-        exit 1
-      fi
-      local create_env
-      create_env="$(ask_yes_no "Copy deploy/.env.example to .env now so you can edit your secrets?" "yes")"
-      if [ "${create_env}" = "yes" ]; then
-        cp "${REPO_DIR}/deploy/.env.example" "${REPO_DIR}/.env"
-        warn "Created ${REPO_DIR}/.env from template."
-        warn "Please review DJANGOSECRET_KEY, domain, email, and LiveKit keys before deploying, then re-run this script."
-        exit 0
-      else
-        error "A .env file is required to deploy."
-        exit 1
-      fi
-    else
-      error "Missing .env file and deploy/.env.example template."
-      exit 1
-    fi
-  fi
-
-  set -a
-  # shellcheck disable=SC1091
-  . "${REPO_DIR}/.env"
-  set +a
-
-  if [ "${DJANGOSECRET_KEY:-changeme}" = "changeme" ] || [[ "${DJANGOSECRET_KEY:-}" == changeme* ]]; then
-    warn "DJANGOSECRET_KEY looks like a placeholder in .env. Rotate it for production security!"
-  fi
-
-  if [ -z "${LIVEKIT_API_SECRET:-}" ] || [ "${#LIVEKIT_API_SECRET}" -lt 32 ] || [[ "${LIVEKIT_API_SECRET:-}" == changeme* ]]; then
-    warn "LIVEKIT_API_SECRET is missing, a placeholder, or shorter than 32 chars. LiveKit requires >= 32 chars in production!"
-  fi
+  ensure_env_config
 
   # Uploads volume ownership check (containers run as uid 1000)
   mkdir -p "${REPO_DIR}/data/uploads" "${REPO_DIR}/data/backups"
@@ -445,7 +557,22 @@ pull_code() {
     fi
   fi
 
-  git merge --ff-only FETCH_HEAD
+  if ! git merge --ff-only FETCH_HEAD; then
+    if [ "${AUTO_YES}" != "yes" ] && [ -t 0 ]; then
+      warn "Local branch '${BRANCH}' diverged from '${REPO_INPUT}/${BRANCH}'."
+      local do_reset
+      do_reset="$(ask_yes_no "Reset local branch cleanly to remote FETCH_HEAD?" "yes")"
+      if [ "${do_reset}" = "yes" ]; then
+        git reset --hard FETCH_HEAD
+      else
+        error "Aborted due to diverged git history."
+        exit 1
+      fi
+    else
+      error "Cannot fast-forward '${BRANCH}'. Re-run interactively or run 'git reset --hard FETCH_HEAD' first."
+      exit 1
+    fi
+  fi
   after_sha="$(git rev-parse --short HEAD)"
 
   if [ "${before_sha}" = "${after_sha}" ]; then
@@ -544,7 +671,7 @@ launch_services() {
     backend)
       ensure_infra
       "${DC[@]}" up -d --no-build --force-recreate \
-        api celery scheduler admin gateway
+        api celery scheduler admin livekit gateway
       ;;
     frontend)
       "${DC[@]}" up -d --no-build --force-recreate \
@@ -558,9 +685,7 @@ launch_services() {
   success "Containers started."
 }
 
-verify_deployment() {
-  header "Verifying service health"
-  local port="${GATEWAY_PORT:-8090}"
+wait_for_api() {
   local api_id=""
   local tries=0
 
@@ -571,13 +696,31 @@ verify_deployment() {
       local status
       status="$("${DOCKER_CMD[@]}" inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "${api_id}" 2>/dev/null || echo "starting")"
       if [ "${status}" = "healthy" ]; then
-        break
+        return 0
       fi
       tries=$((tries + 1))
       sleep 2
     done
+    warn "API container did not report healthy within timeout."
+  fi
+}
+
+sync_runtime() {
+  if [ "${SCOPE}" != "all" ] && [ "${SCOPE}" != "backend" ]; then
+    return 0
   fi
 
+  wait_for_api
+  header "Syncing LiveKit, URLs, and Sukoon data in database"
+  "${DC[@]}" exec -T api python manage.py sync_sukoon
+  success "Runtime sync completed."
+}
+
+verify_deployment() {
+  header "Verifying service health"
+  local port="${GATEWAY_PORT:-8090}"
+
+  wait_for_api
   "${DC[@]}" ps
 
   if command -v curl >/dev/null 2>&1; then
@@ -637,6 +780,7 @@ main() {
   build_services
   run_migrations
   launch_services
+  sync_runtime
   verify_deployment
   cleanup_images
 
