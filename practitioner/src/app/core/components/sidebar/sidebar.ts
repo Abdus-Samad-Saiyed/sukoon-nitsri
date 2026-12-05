@@ -49,7 +49,7 @@ export class Sidebar implements OnInit, OnDestroy {
   currentUser: IUser | null = null;
   isCollapsed = false;
   siteLogo: string | null = null;
-  branding = 'HCW';
+  branding = 'Sukoon @ NITSRI';
   @Output() collapsedChange = new EventEmitter<boolean>();
 
   ngOnInit(): void {

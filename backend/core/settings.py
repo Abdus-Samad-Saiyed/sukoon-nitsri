@@ -640,7 +640,7 @@ UNFOLD = {
                     #     ),
                     # },
                     {
-                        "title": _("Groups"),
+                        "title": _("Counselling Teams"),
                         "icon": "group_work",
                         "link": reverse_lazy("admin:consultations_queue_changelist"),
                         "permission": lambda request: request.user.has_perm(
@@ -680,7 +680,7 @@ UNFOLD = {
                         ),
                     },
                     {
-                        "title": _("Specialities"),
+                        "title": _("Support Areas"),
                         "icon": "medical_services",
                         "link": reverse_lazy("admin:users_speciality_changelist"),
                         "permission": lambda request: request.user.has_perm(
@@ -700,7 +700,7 @@ UNFOLD = {
                 ],
             },
             {
-                "title": _("Consultations"),
+                "title": _("Counselling Sessions"),
                 "separator": True,
                 "collapsible": True,
                 "items": [
@@ -733,7 +733,7 @@ UNFOLD = {
                     #     ),
                     # },
                     {
-                        "title": _("Reasons"),
+                        "title": _("Session Types"),
                         "icon": "list",
                         "link": reverse_lazy("admin:consultations_reason_changelist"),
                         "permission": lambda request: request.user.has_perm(
