@@ -28,33 +28,42 @@ import { TranslatePipe } from '@ngx-translate/core';
   styles: [`
     :host {
       display: block;
+      width: 100%;
     }
 
     .role-switch {
       display: flex;
       justify-content: center;
-      margin-top: 12px;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--slate-200, #e2e8f0);
     }
 
     .role-switch-link {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--slate-600);
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 44px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--primary-700, #0e7490);
+      background: var(--primary-50, rgba(14, 116, 144, 0.06));
+      border: 1.5px solid rgba(14, 116, 144, 0.45);
       text-decoration: none;
-      padding: 6px 12px;
-      border-radius: 8px;
-      transition: color 0.16s ease, background-color 0.16s ease;
+      padding: 10px 16px;
+      border-radius: 10px;
+      transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
 
       &:hover {
-        color: var(--primary-700);
-        background: var(--primary-50);
+        color: #ffffff;
+        background: var(--primary-700, #0e7490);
+        border-color: var(--primary-700, #0e7490);
       }
 
       &:focus-visible {
-        outline: 2px solid var(--primary-700);
+        outline: 2px solid var(--primary-700, #0e7490);
         outline-offset: 2px;
       }
     }
