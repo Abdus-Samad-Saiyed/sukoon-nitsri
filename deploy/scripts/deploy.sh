@@ -458,21 +458,32 @@ build_services() {
     return 0
   fi
 
-  local services=()
-  case "${SCOPE}" in
-    all)      services=(api admin patient practitioner) ;;
-    backend)  services=(api admin) ;;
-    frontend) services=(patient practitioner) ;;
-  esac
-
-  header "Building Docker images (${services[*]})"
-  info "Building locally from source — this may take a few minutes..."
-
   local build_flags=()
   [ "${NO_CACHE}" = "yes" ] && build_flags+=(--no-cache)
 
-  # Building 'api' also builds the shared backend image used by celery, scheduler, and migrate.
-  "${DC[@]}" build "${build_flags[@]}" "${services[@]}"
+  # Build backend (api + admin share the same builder stage), then each SPA one at
+  # a time so a smaller VM does not run two heavy Node/Angular builds in parallel.
+  case "${SCOPE}" in
+    all)
+      header "Building Backend & Admin images (api, admin)"
+      "${DC[@]}" build "${build_flags[@]}" api admin
+      header "Building Student web app (patient)"
+      "${DC[@]}" build "${build_flags[@]}" patient
+      header "Building Counsellor web app (practitioner)"
+      "${DC[@]}" build "${build_flags[@]}" practitioner
+      ;;
+    backend)
+      header "Building Backend & Admin images (api, admin)"
+      "${DC[@]}" build "${build_flags[@]}" api admin
+      ;;
+    frontend)
+      header "Building Student web app (patient)"
+      "${DC[@]}" build "${build_flags[@]}" patient
+      header "Building Counsellor web app (practitioner)"
+      "${DC[@]}" build "${build_flags[@]}" practitioner
+      ;;
+  esac
+
   success "Docker image builds completed."
 }
 
