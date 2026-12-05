@@ -592,7 +592,7 @@ SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 
 # Unfold Admin Configuration
 UNFOLD = {
-    "SHOW_LANGUAGES": True,
+    "SHOW_LANGUAGES": False,
     # Unfold dropped its django-modeltranslation tab styling in 0.104
     "STYLES": [lambda request: static("css/modeltranslation-tabs.css")],
     "SITE_TITLE": _("Sukoon @ NITSRI Admin"),
@@ -605,11 +605,11 @@ UNFOLD = {
     },
     "SIDEBAR": {
         "show_search": True,
-        "show_all_applications": True,
+        "show_all_applications": False,
         "navigation": [
             {
-                "title": _("Navigation"),
-                "separator": True,
+                "title": _("Overview"),
+                "separator": False,
                 "items": [
                     {
                         "title": _("Dashboard"),
@@ -619,7 +619,7 @@ UNFOLD = {
                 ],
             },
             {
-                "title": _("Users & Authentication"),
+                "title": _("People & Teams"),
                 "separator": True,
                 "collapsible": True,
                 "items": [
@@ -631,14 +631,6 @@ UNFOLD = {
                             "users.view_user"
                         ),
                     },
-                    # {
-                    #     "title": _("Health Metric"),
-                    #     "icon": "people",
-                    #     "link": reverse_lazy("admin:users_healthmetric_changelist"),
-                    #     "permission": lambda request: request.user.has_perm(
-                    #         "users.view_healthmetric"
-                    #     ),
-                    # },
                     {
                         "title": _("Counselling Teams"),
                         "icon": "group_work",
@@ -647,91 +639,67 @@ UNFOLD = {
                             "consultations.view_queue"
                         ),
                     },
-                    # {
-                    #     "title": _("Groups"),
-                    #     "icon": "group",
-                    #     "link": reverse_lazy("admin:auth_group_changelist"),
-                    #     "permission": lambda request: request.user.has_perm(
-                    #         "auth.view_group"
-                    #     ),
-                    # },
                     {
-                        "title": _("Organizations"),
+                        "title": _("Campus Organizations"),
                         "icon": "business",
                         "link": reverse_lazy("admin:users_organisation_changelist"),
                         "permission": lambda request: request.user.has_perm(
                             "users.view_organisation"
                         ),
                     },
+                ],
+            },
+            {
+                "title": _("Counselling Operations"),
+                "separator": True,
+                "collapsible": True,
+                "items": [
                     {
-                        "title": _("Terms"),
-                        "icon": "contract",
-                        "link": reverse_lazy("admin:users_term_changelist"),
+                        "title": _("Session Requests"),
+                        "icon": "inbox",
+                        "link": reverse_lazy("admin:consultations_request_changelist"),
                         "permission": lambda request: request.user.has_perm(
-                            "users.view_term"
+                            "consultations.view_request"
                         ),
                     },
                     {
-                        "title": _("Languages"),
-                        "icon": "language",
-                        "link": reverse_lazy("admin:users_language_changelist"),
+                        "title": _("Counselling Sessions"),
+                        "icon": "forum",
+                        "link": reverse_lazy(
+                            "admin:consultations_consultation_changelist"
+                        ),
                         "permission": lambda request: request.user.has_perm(
-                            "users.view_language"
+                            "consultations.view_consultation"
+                        ),
+                    },
+                    {
+                        "title": _("Appointments"),
+                        "icon": "schedule",
+                        "link": reverse_lazy(
+                            "admin:consultations_appointment_changelist"
+                        ),
+                        "permission": lambda request: request.user.has_perm(
+                            "consultations.view_appointment"
+                        ),
+                    },
+                    {
+                        "title": _("Availability Slots"),
+                        "icon": "event",
+                        "link": reverse_lazy(
+                            "admin:consultations_bookingslot_changelist"
+                        ),
+                        "permission": lambda request: request.user.has_perm(
+                            "consultations.view_bookingslot"
                         ),
                     },
                     {
                         "title": _("Support Areas"),
-                        "icon": "medical_services",
+                        "icon": "psychology",
                         "link": reverse_lazy("admin:users_speciality_changelist"),
                         "permission": lambda request: request.user.has_perm(
                             "users.view_speciality"
                         ),
                     },
-                    # {
-                    #     "title": _("FCM Devices"),
-                    #     "icon": "phone_android",
-                    #     "link": reverse_lazy(
-                    #         "admin:users_fcmdeviceoverride_changelist"
-                    #     ),
-                    #     "permission": lambda request: request.user.has_perm(
-                    #         "users.view_fcmdeviceoverride"
-                    #     ),
-                    # },
-                ],
-            },
-            {
-                "title": _("Counselling Sessions"),
-                "separator": True,
-                "collapsible": True,
-                "items": [
-                    # {
-                    #     "title": _("Consultations"),
-                    #     "icon": "medical_services",
-                    #     "link": reverse_lazy(
-                    #         "admin:consultations_consultation_changelist"
-                    #     ),
-                    #     "permission": lambda request: request.user.has_perm(
-                    #         "consultations.view_consultation"
-                    #     ),
-                    # },
-                    # {
-                    #     "title": _("Appointments"),
-                    #     "icon": "schedule",
-                    #     "link": reverse_lazy(
-                    #         "admin:consultations_appointment_changelist"
-                    #     ),
-                    #     "permission": lambda request: request.user.has_perm(
-                    #         "consultations.view_appointment"
-                    #     ),
-                    # },
-                    # {
-                    #     "title": _("Messages"),
-                    #     "icon": "message",
-                    #     "link": reverse_lazy("admin:consultations_message_changelist"),
-                    #     "permission": lambda request: request.user.has_perm(
-                    #         "consultations.view_message"
-                    #     ),
-                    # },
                     {
                         "title": _("Session Types"),
                         "icon": "list",
@@ -740,148 +708,21 @@ UNFOLD = {
                             "consultations.view_reason"
                         ),
                     },
-                    # {
-                    #     "title": _("Requests"),
-                    #     "icon": "inbox",
-                    #     "link": reverse_lazy("admin:consultations_request_changelist"),
-                    #     "permission": lambda request: request.user.has_perm(
-                    #         "consultations.view_request"
-                    #     ),
-                    # },
-                    # {
-                    #     "title": _("Booking slots"),
-                    #     "icon": "event",
-                    #     "link": reverse_lazy(
-                    #         "admin:consultations_bookingslot_changelist"
-                    #     ),
-                    #     "permission": lambda request: request.user.has_perm(
-                    #         "consultations.view_bookingslot"
-                    #     ),
-                    # },
                 ],
             },
             {
-                "title": _("Messaging"),
+                "title": _("Settings & Integrations"),
                 "separator": True,
                 "collapsible": True,
                 "items": [
                     {
-                        "title": _("Messaging providers"),
-                        "icon": "settings_applications",
-                        "link": reverse_lazy(
-                            "admin:messaging_messagingprovider_changelist"
-                        ),
-                        "permission": lambda request: request.user.has_perm(
-                            "messaging.view_messagingprovider"
-                        ),
-                    },
-                    # {
-                    #     "title": _("Messages"),
-                    #     "icon": "message",
-                    #     "link": reverse_lazy("admin:messaging_message_changelist"),
-                    #     "permission": lambda request: request.user.has_perm(
-                    #         "messaging.view_messagingprovider"
-                    #     ),
-                    # },
-                    {
-                        "title": _("Template overrides"),
-                        "icon": "description",
-                        "link": reverse_lazy("admin:messaging_template_changelist"),
-                        "permission": lambda request: request.user.has_perm(
-                            "messaging.view_template"
-                        ),
+                        "title": _("Configuration"),
+                        "icon": "settings",
+                        "link": reverse_lazy("admin:constance_config_changelist"),
+                        "permission": lambda request: request.user.is_superuser,
                     },
                     {
-                        "title": _("Template Validations"),
-                        "icon": "verified",
-                        "link": reverse_lazy(
-                            "admin:messaging_templatevalidation_changelist"
-                        ),
-                        "permission": lambda request: request.user.has_perm(
-                            "messaging.view_templatevalidation"
-                        ),
-                    },
-                ],
-            },
-            {
-                "title": _("Media & API"),
-                "separator": True,
-                "collapsible": True,
-                "items": [
-                    {
-                        "title": _("Media Server"),
-                        "icon": "videocam",
-                        "link": reverse_lazy("admin:mediaserver_server_changelist"),
-                        "permission": lambda request: request.user.has_perm(
-                            "mediaserver.view_server"
-                        ),
-                    },
-                    # {
-                    #     "title": _("TURN Server"),
-                    #     "icon": "router",
-                    #     "link": reverse_lazy("admin:mediaserver_turn_changelist"),
-                    #     "permission": lambda request: request.user.has_perm(
-                    #         "mediaserver.view_turn"
-                    #     ),
-                    # },
-                ],
-            },
-            # {
-            #     "title": _("Celery Tasks"),
-            #     "collapsible": True,
-            #     "separator": True,
-            #     "items": [
-            #         {
-            #             "title": _("Clocked"),
-            #             "icon": "hourglass_bottom",
-            #             "link": reverse_lazy(
-            #                 "admin:django_celery_beat_clockedschedule_changelist"
-            #             ),
-            #         },
-            #         {
-            #             "title": _("Crontabs"),
-            #             "icon": "update",
-            #             "link": reverse_lazy(
-            #                 "admin:django_celery_beat_crontabschedule_changelist"
-            #             ),
-            #         },
-            #         {
-            #             "title": _("Intervals"),
-            #             "icon": "timer",
-            #             "link": reverse_lazy(
-            #                 "admin:django_celery_beat_intervalschedule_changelist"
-            #             ),
-            #         },
-            #         {
-            #             "title": _("Periodic tasks"),
-            #             "icon": "task",
-            #             "link": reverse_lazy(
-            #                 "admin:django_celery_beat_periodictask_changelist"
-            #             ),
-            #         },
-            #         {
-            #             "title": _("Solar events"),
-            #             "icon": "event",
-            #             "link": reverse_lazy(
-            #                 "admin:django_celery_beat_solarschedule_changelist"
-            #             ),
-            #         },
-            #         {
-            #             "title": _("Task results"),
-            #             "icon": "checklist",
-            #             "link": reverse_lazy(
-            #                 "admin:django_celery_results_taskresult_changelist"
-            #             ),
-            #         },
-            #     ],
-            # },
-            {
-                "title": _("Settings"),
-                "separator": True,
-                "collapsible": True,
-                "items": [
-                    {
-                        "title": _("Custom Fields"),
+                        "title": _("Custom Intake Fields"),
                         "icon": "tune",
                         "link": reverse_lazy(
                             "admin:consultations_customfield_changelist"
@@ -889,10 +730,12 @@ UNFOLD = {
                         "permission": lambda request: request.user.is_superuser,
                     },
                     {
-                        "title": _("Translation Overrides"),
-                        "icon": "translate",
-                        "link": reverse_lazy("admin:translations_override_editor"),
-                        "permission": lambda request: request.user.is_superuser,
+                        "title": _("Terms & Policies"),
+                        "icon": "contract",
+                        "link": reverse_lazy("admin:users_term_changelist"),
+                        "permission": lambda request: request.user.has_perm(
+                            "users.view_term"
+                        ),
                     },
                     {
                         "title": _("Encryption"),
@@ -901,16 +744,30 @@ UNFOLD = {
                         "permission": lambda request: request.user.is_superuser,
                     },
                     {
-                        "title": _("Configuration"),
-                        "icon": "settings",
-                        "link": reverse_lazy("admin:constance_config_changelist"),
-                        "permission": lambda request: request.user.is_superuser,
+                        "title": _("Messaging Providers"),
+                        "icon": "settings_applications",
+                        "link": reverse_lazy(
+                            "admin:messaging_messagingprovider_changelist"
+                        ),
+                        "permission": lambda request: request.user.has_perm(
+                            "messaging.view_messagingprovider"
+                        ),
                     },
                     {
-                        "title": _("API Tokens"),
-                        "icon": "key",
-                        "link": reverse_lazy("admin:authtoken_tokenproxy_changelist"),
-                        "permission": lambda request: request.user.is_superuser,
+                        "title": _("Notification Templates"),
+                        "icon": "description",
+                        "link": reverse_lazy("admin:messaging_template_changelist"),
+                        "permission": lambda request: request.user.has_perm(
+                            "messaging.view_template"
+                        ),
+                    },
+                    {
+                        "title": _("Video Server"),
+                        "icon": "videocam",
+                        "link": reverse_lazy("admin:mediaserver_server_changelist"),
+                        "permission": lambda request: request.user.has_perm(
+                            "mediaserver.view_server"
+                        ),
                     },
                     {
                         "title": _("SSO Providers"),

@@ -26,11 +26,11 @@
             </div>
 
             <!-- Main KPI Cards -->
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7 gap-6">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {% for stats in kpi %}
                     {% if stats.link %}
                         <a href="{{ stats.link }}" class="block hover:scale-105 transition-transform duration-200">
-                            {% component "unfold/components/card.html" with label=_("Management") footer=stats.footer class="h-full cursor-pointer hover:shadow-lg" %}
+                            {% component "unfold/components/card.html" with label=_("Manage") footer=stats.footer class="h-full cursor-pointer hover:shadow-lg" %}
                                 {% component "unfold/components/text.html" with class="text-gray-600 dark:text-gray-400 text-sm mb-2" %}
                                     {{ stats.title }}
                                 {% endcomponent %}
@@ -41,7 +41,7 @@
                             {% endcomponent %}
                         </a>
                     {% else %}
-                        {% component "unfold/components/card.html" with label=_("Real-time") footer=stats.footer class="h-full" %}
+                        {% component "unfold/components/card.html" with label=_("Overview") footer=stats.footer class="h-full" %}
                             {% component "unfold/components/text.html" with class="text-gray-600 dark:text-gray-400 text-sm mb-2" %}
                                 {{ stats.title }}
                             {% endcomponent %}

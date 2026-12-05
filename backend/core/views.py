@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from django.utils import timezone
 from django.contrib.auth import authenticate, get_user_model, login
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.views import View
 from django.utils.decorators import method_decorator
 from core.throttling import ratelimit
@@ -53,7 +54,7 @@ class LoginSelectorView(View):
         context = admin.site.each_context(request)
         context.update({
             "social_apps": social_apps,
-            "next": "/admin/",
+            "next": reverse("admin:index"),
             "site_title": _("Sukoon @ NITSRI Admin"),
             "title": _("Sign in"),
             "disable_password_login": config.disable_password_login,
@@ -112,42 +113,44 @@ def dashboard_callback(request, context):
         date_joined__gte=prev_week, date_joined__lt=last_week
     ).count()
     
-    # Main KPI cards
+    # Main KPI cards (reversed via Django URLconf so i18n prefix is included)
     context['kpi'] = [
         {
             'title': _('Active Users'),
             'metric': f"{active_users:,}",
-            'footer': f"{active_users} of {total_users:,} users active in last 30 days",
-            'link': '/admin/users/user/'
+            'footer': f"{active_users} of {total_users:,} campus users active in last 30 days",
+            'link': reverse("admin:users_user_changelist"),
         },
         {
-            'title': _('Consultations'),
+            'title': _('Session Requests'),
+            'metric': f"{total_requests:,}",
+            'footer': f"{total_requests:,} total ({pending_requests} pending review)",
+            'link': reverse("admin:consultations_request_changelist"),
+        },
+        {
+            'title': _('Counselling Sessions'),
             'metric': f"{consultations_last_month:,}",
-            'footer': "Total consultations in last 30 days"
+            'footer': "Sessions started in last 30 days",
+            'link': reverse("admin:consultations_consultation_changelist"),
         },
         {
             'title': _('Appointments'),
             'metric': f"{appointments_last_month:,}",
-            'footer': "Total appointments in last 30 days"
+            'footer': "Appointments scheduled in last 30 days",
+            'link': reverse("admin:consultations_appointment_changelist"),
         },
         {
-            'title': _('Organizations'),
-            'metric': f"{total_organisations:,}",
-            'footer': "Total organizations in system",
-            'link': '/admin/users/organisation/'
-        },
-        {
-            'title': _('Queues'),
+            'title': _('Counselling Teams'),
             'metric': f"{total_queues:,}",
-            'footer': "Total consultation queues",
-            'link': '/admin/consultations/queue/'
+            'footer': "Active counselling teams",
+            'link': reverse("admin:consultations_queue_changelist"),
         },
         {
-            'title': _('Requests'),
-            'metric': f"{total_requests:,}",
-            'footer': f"Total requests ({pending_requests} pending)",
-            'link': '/admin/consultations/request/'
-        }
+            'title': _('Campus Organizations'),
+            'metric': f"{total_organisations:,}",
+            'footer': "Configured campus organizations",
+            'link': reverse("admin:users_organisation_changelist"),
+        },
     ]
     
     # Weekly metrics for detailed view
@@ -156,13 +159,13 @@ def dashboard_callback(request, context):
             'title': _('New Users This Week'),
             'metric': new_users_this_week,
             'growth': calculate_growth(new_users_this_week, new_users_prev_week),
-            'description': _('New user registrations')
+            'description': _('New campus accounts')
         },
         {
-            'title': _('Consultations This Week'),
+            'title': _('Sessions This Week'),
             'metric': consultations_this_week,
             'growth': calculate_growth(consultations_this_week, consultations_prev_week),
-            'description': _('Consultations started this week')
+            'description': _('Counselling sessions started this week')
         },
         {
             'title': _('Appointments This Week'),
