@@ -1,0 +1,271 @@
+{% extends 'unfold/layouts/skeleton.html' %}
+
+{% load i18n static unfold %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    {{ form.media }}
+    <style>
+        .sukoon-admin-page {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: linear-gradient(135deg, #f1f5f9 0%, #ecfeff 50%, #f1f5f9 100%);
+            position: relative;
+        }
+        html.dark .sukoon-admin-page {
+            background: linear-gradient(135deg, #0f172a 0%, #083344 50%, #0f172a 100%);
+        }
+        .sukoon-theme-corner {
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            z-index: 10;
+        }
+        .sukoon-auth-card {
+            display: flex;
+            width: 100%;
+            max-width: 900px;
+            min-height: 520px;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.12);
+            background: #ffffff;
+        }
+        html.dark .sukoon-auth-card {
+            background: #1e293b;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+        }
+        .sukoon-left-side {
+            flex: 0.92;
+            background: linear-gradient(135deg, #0e7490, #06b6d4);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 40px 36px;
+            color: #ffffff;
+            text-align: center;
+        }
+        .sukoon-left-content {
+            max-width: 310px;
+        }
+        .sukoon-emblem {
+            width: 84px;
+            height: 84px;
+            margin: 0 auto 20px;
+            border-radius: 22px;
+            background: rgba(255, 255, 255, 0.16);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .sukoon-brand-title {
+            font-size: 1.85rem;
+            font-weight: 700;
+            margin: 0 0 8px;
+            line-height: 1.2;
+        }
+        .sukoon-brand-sub {
+            font-size: 0.95rem;
+            font-weight: 600;
+            margin: 0 0 12px;
+            opacity: 0.96;
+        }
+        .sukoon-brand-desc {
+            font-size: 0.88rem;
+            line-height: 1.55;
+            margin: 0;
+            opacity: 0.88;
+        }
+        .sukoon-right-side {
+            flex: 1.08;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 40px;
+        }
+        .sukoon-right-content {
+            width: 100%;
+            max-width: 380px;
+        }
+        .sukoon-role-pill {
+            display: inline-block;
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: #ecfeff;
+            color: #0e7490;
+            border: 1px solid #a5f3fc;
+            margin-bottom: 10px;
+        }
+        html.dark .sukoon-role-pill {
+            background: rgba(8, 145, 178, 0.2);
+            color: #67e8f9;
+            border-color: rgba(103, 232, 249, 0.3);
+        }
+        .sukoon-form-title {
+            font-size: 1.45rem;
+            font-weight: 700;
+            color: #1e293b;
+            margin: 0 0 4px;
+        }
+        html.dark .sukoon-form-title {
+            color: #f8fafc;
+        }
+        .sukoon-form-subtitle {
+            font-size: 0.88rem;
+            color: #475569;
+            margin: 0 0 22px;
+        }
+        html.dark .sukoon-form-subtitle {
+            color: #94a3b8;
+        }
+        .sukoon-role-switch {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            margin-top: 16px;
+            padding: 10px 14px;
+            border-radius: 10px;
+            border: 1.5px solid #0e7490;
+            background: rgba(14, 116, 144, 0.06);
+            color: #0e7490;
+            font-size: 0.88rem;
+            font-weight: 600;
+            text-decoration: none;
+            transition: background-color 0.16s ease, border-color 0.16s ease;
+        }
+        .sukoon-role-switch:hover {
+            background: rgba(14, 116, 144, 0.12);
+        }
+        html.dark .sukoon-role-switch {
+            border-color: #22d3ee;
+            color: #67e8f9;
+            background: rgba(34, 211, 238, 0.08);
+        }
+        @media (max-width: 720px) {
+            .sukoon-admin-page {
+                padding: 0;
+                align-items: stretch;
+            }
+            .sukoon-auth-card {
+                flex-direction: column;
+                border-radius: 0;
+                box-shadow: none;
+                min-height: 100vh;
+            }
+            .sukoon-left-side {
+                flex: none;
+                padding: 32px 24px;
+            }
+            .sukoon-emblem {
+                width: 64px;
+                height: 64px;
+                border-radius: 16px;
+                margin-bottom: 14px;
+            }
+            .sukoon-right-side {
+                flex: 1;
+                padding: 28px 24px;
+                align-items: flex-start;
+            }
+            .sukoon-right-content {
+                max-width: 100%;
+            }
+        }
+    </style>
+{% endblock %}
+
+{% block title %}
+    {{ title }} | {{ site_title }}
+{% endblock %}
+
+{% block bodyclass %}{{ block.super }} login{% endblock %}
+
+{% block base %}
+    <div id="page" class="sukoon-admin-page">
+        {% if not theme %}
+            <div class="sukoon-theme-corner">
+                {% include "unfold/helpers/theme_switch_dropdown.html" %}
+            </div>
+        {% endif %}
+
+        <div class="sukoon-auth-card">
+            <section class="sukoon-left-side" aria-label="Sukoon @ NITSRI">
+                <div class="sukoon-left-content">
+                    <div class="sukoon-emblem" aria-hidden="true">
+                        <span class="material-symbols-outlined" style="font-size: 40px;">admin_panel_settings</span>
+                    </div>
+                    <p class="sukoon-brand-title">Sukoon @ NITSRI</p>
+                    <p class="sukoon-brand-sub">{% trans "Campus Administration" %}</p>
+                    <p class="sukoon-brand-desc">
+                        {% trans "Manage counsellors, session categories, availability, and campus wellness settings." %}
+                    </p>
+                </div>
+            </section>
+
+            <section class="sukoon-right-side">
+                <div class="sukoon-right-content">
+                    <span class="sukoon-role-pill">{% trans "Campus Admin" %}</span>
+                    <h1 class="sukoon-form-title">{% trans "Admin Sign In" %}</h1>
+                    <p class="sukoon-form-subtitle">{% trans "Sign in with your administrator credentials." %}</p>
+
+                    {% include "unfold/helpers/messages.html" %}
+
+                    {% if form.errors or form.non_field_errors %}
+                        <div class="flex flex-col gap-3 mb-5 *:mb-0">
+                            {% include "unfold/helpers/messages/errornote.html" with errors=form.errors %}
+                            {% include "unfold/helpers/messages/error.html" with errors=form.non_field_errors %}
+                            {% if user.is_authenticated %}
+                                {% blocktranslate trimmed asvar message %}
+                                    You are authenticated as {{ username }}, but are not authorized to
+                                    access this page. Would you like to login to a different account?
+                                {% endblocktranslate %}
+                                {% include "unfold/helpers/messages/error.html" with error=message %}
+                            {% endif %}
+                        </div>
+                    {% endif %}
+
+                    {% block login_before %}{% endblock %}
+
+                    <form action="{{ app_path }}" method="post" id="login-form">
+                        {% csrf_token %}
+                        {% if next %}
+                            <input type="hidden" name="next" value="{{ next }}">
+                        {% endif %}
+
+                        {% include "unfold/helpers/field.html" with field=form.username %}
+                        {% include "unfold/helpers/field.html" with field=form.password %}
+
+                        <div class="flex flex-col gap-3 mt-6">
+                            {% component "unfold/components/button.html" with submit=1 variant="primary" class="submit-row w-full" %}
+                                {% translate 'Sign in' %} <span class="material-symbols-outlined relative right-0 transition-all group-hover:-right-1 text-sm">arrow_forward</span>
+                            {% endcomponent %}
+
+                            {% url 'admin_password_reset' as password_reset_url %}
+                            {% url 'admin:admin_password_reset' as unfold_password_reset_url %}
+                            {% if password_reset_url or unfold_password_reset_url %}
+                                {% component "unfold/components/button.html" with href=password_reset_url|default:unfold_password_reset_url variant="secondary" class="password-reset-link w-full" %}
+                                    {% translate 'Forgotten your password?' %}
+                                {% endcomponent %}
+                            {% endif %}
+                        </div>
+                    </form>
+
+                    {% block login_after %}{% endblock %}
+
+                    <a href="{{ site_url|default:'/' }}" class="sukoon-role-switch">
+                        <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">arrow_back</span>
+                        <span>{% trans "Change role" %}</span>
+                    </a>
+                </div>
+            </section>
+        </div>
+    </div>
+{% endblock %}

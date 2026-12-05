@@ -2,88 +2,215 @@
 
 {% load i18n static unfold %}
 
+{% block extrastyle %}
+    {{ block.super }}
+    <style>
+        .sukoon-admin-page {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: linear-gradient(135deg, #f1f5f9 0%, #ecfeff 50%, #f1f5f9 100%);
+            position: relative;
+        }
+        html.dark .sukoon-admin-page {
+            background: linear-gradient(135deg, #0f172a 0%, #083344 50%, #0f172a 100%);
+        }
+        .sukoon-theme-corner {
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            z-index: 10;
+        }
+        .sukoon-auth-card {
+            display: flex;
+            width: 100%;
+            max-width: 900px;
+            min-height: 520px;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.12);
+            background: #ffffff;
+        }
+        html.dark .sukoon-auth-card {
+            background: #1e293b;
+        }
+        .sukoon-left-side {
+            flex: 0.92;
+            background: linear-gradient(135deg, #0e7490, #06b6d4);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 40px 36px;
+            color: #ffffff;
+            text-align: center;
+        }
+        .sukoon-left-content { max-width: 310px; }
+        .sukoon-emblem {
+            width: 84px;
+            height: 84px;
+            margin: 0 auto 20px;
+            border-radius: 22px;
+            background: rgba(255, 255, 255, 0.16);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .sukoon-brand-title { font-size: 1.85rem; font-weight: 700; margin: 0 0 8px; }
+        .sukoon-brand-sub { font-size: 0.95rem; font-weight: 600; margin: 0 0 12px; opacity: 0.96; }
+        .sukoon-brand-desc { font-size: 0.88rem; line-height: 1.55; margin: 0; opacity: 0.88; }
+        .sukoon-right-side {
+            flex: 1.08;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 40px;
+        }
+        .sukoon-right-content { width: 100%; max-width: 380px; }
+        .sukoon-role-pill {
+            display: inline-block;
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: #ecfeff;
+            color: #0e7490;
+            border: 1px solid #a5f3fc;
+            margin-bottom: 10px;
+        }
+        .sukoon-form-title { font-size: 1.45rem; font-weight: 700; color: #1e293b; margin: 0 0 4px; }
+        html.dark .sukoon-form-title { color: #f8fafc; }
+        .sukoon-form-subtitle { font-size: 0.88rem; color: #475569; margin: 0 0 22px; }
+        html.dark .sukoon-form-subtitle { color: #94a3b8; }
+        .sukoon-role-switch {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            margin-top: 16px;
+            padding: 10px 14px;
+            border-radius: 10px;
+            border: 1.5px solid #0e7490;
+            background: rgba(14, 116, 144, 0.06);
+            color: #0e7490;
+            font-size: 0.88rem;
+            font-weight: 600;
+            text-decoration: none;
+        }
+        .sukoon-role-switch:hover { background: rgba(14, 116, 144, 0.12); }
+        @media (max-width: 720px) {
+            .sukoon-admin-page { padding: 0; align-items: stretch; }
+            .sukoon-auth-card { flex-direction: column; border-radius: 0; box-shadow: none; min-height: 100vh; }
+            .sukoon-left-side { flex: none; padding: 32px 24px; }
+            .sukoon-right-side { flex: 1; padding: 28px 24px; align-items: flex-start; }
+            .sukoon-right-content { max-width: 100%; }
+        }
+    </style>
+{% endblock %}
+
 {% block title %}{{ site_title }} - {% trans "Sign in" %}{% endblock %}
 
-{% block bodyclass %}{{ block.super }}bg-base-50 login dark:bg-base-900{% endblock %}
+{% block bodyclass %}{{ block.super }} login{% endblock %}
 
 {% block base %}
-    <div id="page" class="bg-white flex min-h-screen dark:bg-base-900">
-        <div class="flex grow items-center justify-center mx-auto px-4 relative">
-            <div class="w-full sm:w-96">
-                {% include "unfold/helpers/unauthenticated_header.html" %}
+    <div id="page" class="sukoon-admin-page">
+        {% if not theme %}
+            <div class="sukoon-theme-corner">
+                {% include "unfold/helpers/theme_switch_dropdown.html" %}
+            </div>
+        {% endif %}
 
-                <h1 class="font-bold mb-8 text-center text-xl text-font-important-light dark:text-font-important-dark">
-                    {% trans "Sign in to administration" %}
-                </h1>
-
-                {% if messages %}
-                    {% for message in messages %}
-                        <div class="bg-red-50 border border-red-200 dark:bg-red-900/20 dark:border-red-800 mb-4 p-3 rounded-default text-red-700 text-sm dark:text-red-400">
-                            {{ message }}
-                        </div>
-                    {% endfor %}
-                {% endif %}
-
-                {% if login_error %}
-                    <div class="bg-red-50 border border-red-200 dark:bg-red-900/20 dark:border-red-800 mb-4 p-3 rounded-default text-red-700 text-sm dark:text-red-400">
-                        {{ login_error }}
+        <div class="sukoon-auth-card">
+            <section class="sukoon-left-side" aria-label="Sukoon @ NITSRI">
+                <div class="sukoon-left-content">
+                    <div class="sukoon-emblem" aria-hidden="true">
+                        <span class="material-symbols-outlined" style="font-size: 40px;">admin_panel_settings</span>
                     </div>
-                {% endif %}
+                    <p class="sukoon-brand-title">Sukoon @ NITSRI</p>
+                    <p class="sukoon-brand-sub">{% trans "Campus Administration" %}</p>
+                    <p class="sukoon-brand-desc">
+                        {% trans "Manage counsellors, session categories, availability, and campus wellness settings." %}
+                    </p>
+                </div>
+            </section>
 
-                {% if not disable_password_login %}
-                    <form method="post" class="mb-6">
-                        {% csrf_token %}
-                        <div class="mb-4">
-                            <label for="id_email" class="block font-medium mb-1 text-font-important-light dark:text-font-important-dark text-sm">
-                                {% trans "Email" %}
-                            </label>
-                            <input type="email" name="email" id="id_email" required
-                                   class="bg-white border border-base-200 dark:bg-base-800 dark:border-base-700 dark:text-font-important-dark px-3 py-2 rounded-default text-sm w-full focus:border-primary-600 focus:outline-none focus:ring-1 focus:ring-primary-600">
-                        </div>
-                        <div class="mb-4">
-                            <label for="id_password" class="block font-medium mb-1 text-font-important-light dark:text-font-important-dark text-sm">
-                                {% trans "Password" %}
-                            </label>
-                            <input type="password" name="password" id="id_password" required
-                                   class="bg-white border border-base-200 dark:bg-base-800 dark:border-base-700 dark:text-font-important-dark px-3 py-2 rounded-default text-sm w-full focus:border-primary-600 focus:outline-none focus:ring-1 focus:ring-primary-600">
-                        </div>
-                        <button type="submit"
-                                class="bg-primary-600 font-medium hover:bg-primary-700 px-4 py-3 rounded-default text-sm text-white transition-colors duration-200 w-full">
-                            {% trans "Sign in" %}
-                        </button>
-                    </form>
-                {% endif %}
+            <section class="sukoon-right-side">
+                <div class="sukoon-right-content">
+                    <span class="sukoon-role-pill">{% trans "Campus Admin" %}</span>
+                    <h1 class="sukoon-form-title">{% trans "Admin Sign In" %}</h1>
+                    <p class="sukoon-form-subtitle">{% trans "Sign in with your administrator credentials." %}</p>
 
-                {% if social_apps %}
-                    {% if not disable_password_login %}
-                        <div class="flex items-center gap-3 mb-6">
-                            <div class="border-t border-base-200 dark:border-base-700 flex-1"></div>
-                            <span class="text-font-subtle-light dark:text-font-subtle-dark text-xs">{% trans "or" %}</span>
-                            <div class="border-t border-base-200 dark:border-base-700 flex-1"></div>
+                    {% if messages %}
+                        {% for message in messages %}
+                            <div class="bg-red-50 border border-red-200 dark:bg-red-900/20 dark:border-red-800 mb-4 p-3 rounded-default text-red-700 text-sm dark:text-red-400">
+                                {{ message }}
+                            </div>
+                        {% endfor %}
+                    {% endif %}
+
+                    {% if login_error %}
+                        <div class="bg-red-50 border border-red-200 dark:bg-red-900/20 dark:border-red-800 mb-4 p-3 rounded-default text-red-700 text-sm dark:text-red-400">
+                            {{ login_error }}
                         </div>
                     {% endif %}
 
-                    <div class="flex flex-col gap-3">
-                        {% for app in social_apps %}
-                            <a href="{% url 'openid_connect_login' provider_id=app.provider_id %}?process=login&next={{ next }}"
-                               class="border border-base-200 dark:border-base-700 flex font-medium gap-3 hover:bg-base-100 dark:hover:bg-base-800 items-center justify-center px-4 py-3 rounded-default text-font-important-light dark:text-font-important-dark text-sm transition-colors duration-200">
-                                <span class="material-symbols-outlined text-primary-600 dark:text-primary-400" style="font-size: 20px;">key</span>
-                                {% blocktrans with name=app.name %}Sign in with {{ name }}{% endblocktrans %}
-                            </a>
-                        {% endfor %}
-                    </div>
-                {% elif disable_password_login %}
-                    <div class="bg-base-100 dark:bg-base-800 p-6 rounded-default text-center">
-                        <span class="material-symbols-outlined mb-2 text-base-400 dark:text-base-500" style="font-size: 48px;">passkey</span>
-                        <p class="text-font-subtle-light dark:text-font-subtle-dark text-sm">
-                            {% trans "No identity provider configured." %}
-                        </p>
-                        <p class="mt-1 text-font-subtle-light dark:text-font-subtle-dark text-xs">
-                            {% trans "Please configure a Social Application in the admin panel." %}
-                        </p>
-                    </div>
-                {% endif %}
-            </div>
+                    {% if not disable_password_login %}
+                        <form method="post" class="mb-4">
+                            {% csrf_token %}
+                            <div class="mb-4">
+                                <label for="id_email" class="block font-medium mb-1 text-font-important-light dark:text-font-important-dark text-sm">
+                                    {% trans "Email" %}
+                                </label>
+                                <input type="email" name="email" id="id_email" required
+                                       class="bg-white border border-base-200 dark:bg-base-800 dark:border-base-700 dark:text-font-important-dark px-3 py-2 rounded-default text-sm w-full focus:border-primary-600 focus:outline-none focus:ring-1 focus:ring-primary-600">
+                            </div>
+                            <div class="mb-4">
+                                <label for="id_password" class="block font-medium mb-1 text-font-important-light dark:text-font-important-dark text-sm">
+                                    {% trans "Password" %}
+                                </label>
+                                <input type="password" name="password" id="id_password" required
+                                       class="bg-white border border-base-200 dark:bg-base-800 dark:border-base-700 dark:text-font-important-dark px-3 py-2 rounded-default text-sm w-full focus:border-primary-600 focus:outline-none focus:ring-1 focus:ring-primary-600">
+                            </div>
+                            <button type="submit"
+                                    class="bg-primary-600 font-medium hover:bg-primary-700 px-4 py-3 rounded-default text-sm text-white transition-colors duration-200 w-full">
+                                {% trans "Sign in" %}
+                            </button>
+                        </form>
+                    {% endif %}
+
+                    {% if social_apps %}
+                        {% if not disable_password_login %}
+                            <div class="flex items-center gap-3 mb-4">
+                                <div class="border-t border-base-200 dark:border-base-700 flex-1"></div>
+                                <span class="text-font-subtle-light dark:text-font-subtle-dark text-xs">{% trans "or" %}</span>
+                                <div class="border-t border-base-200 dark:border-base-700 flex-1"></div>
+                            </div>
+                        {% endif %}
+                        <div class="flex flex-col gap-3">
+                            {% for app in social_apps %}
+                                <a href="{% url 'openid_connect_login' provider_id=app.provider_id %}?process=login&next={{ next }}"
+                                   class="border border-base-200 dark:border-base-700 flex font-medium gap-3 hover:bg-base-100 dark:hover:bg-base-800 items-center justify-center px-4 py-3 rounded-default text-font-important-light dark:text-font-important-dark text-sm transition-colors duration-200">
+                                    <span class="material-symbols-outlined text-primary-600 dark:text-primary-400" style="font-size: 20px;">key</span>
+                                    {% blocktrans with name=app.name %}Sign in with {{ name }}{% endblocktrans %}
+                                </a>
+                            {% endfor %}
+                        </div>
+                    {% elif disable_password_login %}
+                        <div class="bg-base-100 dark:bg-base-800 p-6 rounded-default text-center">
+                            <span class="material-symbols-outlined mb-2 text-base-400 dark:text-base-500" style="font-size: 48px;">passkey</span>
+                            <p class="text-font-subtle-light dark:text-font-subtle-dark text-sm">{% trans "No identity provider configured." %}</p>
+                        </div>
+                    {% endif %}
+
+                    <a href="{{ site_url|default:'/' }}" class="sukoon-role-switch">
+                        <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">arrow_back</span>
+                        <span>{% trans "Change role" %}</span>
+                    </a>
+                </div>
+            </section>
         </div>
     </div>
 {% endblock %}
