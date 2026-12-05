@@ -273,8 +273,17 @@ ensure_env_config() {
     changed=1
   fi
 
-  # Only generate DB password automatically on a brand new Postgres volume
-  if [ ! -d "${REPO_DIR}/data/postgres_data" ] || [ -z "$(ls -A "${REPO_DIR}/data/postgres_data" 2>/dev/null || true)" ]; then
+  # Only generate DB password automatically on a brand new Postgres volume.
+  # postgres_data is chmod 0700 owned by uid 999, so an unreadable dir also
+  # means an initialized database exists and must keep its existing password.
+  local pg_dir="${REPO_DIR}/data/postgres_data"
+  local pg_initialized="no"
+  if [ -d "${pg_dir}" ]; then
+    if [ ! -r "${pg_dir}" ] || [ -n "$(ls -A "${pg_dir}" 2>/dev/null || true)" ]; then
+      pg_initialized="yes"
+    fi
+  fi
+  if [ "${pg_initialized}" = "no" ]; then
     if [ -z "${DATABASE_PASSWORD:-}" ] || [ "${DATABASE_PASSWORD:-}" = "hcw" ]; then
       DATABASE_PASSWORD="$(rand_hex 16)"
       set_env_var "${env_file}" "DATABASE_PASSWORD" "${DATABASE_PASSWORD}"
