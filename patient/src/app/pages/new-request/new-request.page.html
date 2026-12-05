@@ -27,64 +27,26 @@
     } @else {
       @switch (currentStep()) {
         @case (1) {
-          <!-- Landing and results share one shell so the search bar is never
-               destroyed: searching only collapses the intro, which slides the
-               bar up before the results fade in. -->
-          <div class="step-content search-step" [class.search-step--results]="hasSearched()">
-            <div class="hero-text">
-              <h2 class="step-title">{{ 'map.searchTitle' | translate }}</h2>
-              <p class="step-description">{{ 'map.searchSubtitle' | translate }}</p>
+          <div class="step-content">
+            <h2 class="step-title">{{ 'newRequest.chooseSpecialty' | translate }}</h2>
+            <p class="step-description">{{ 'newRequest.chooseSpecialtyDesc' | translate }}</p>
+            <div class="reason-list">
+              @for (spec of specialities(); track spec.id) {
+                <button type="button" class="reason-item" (click)="selectSpeciality(spec)">
+                  <div class="reason-icon">
+                    <ion-icon name="heart-outline" aria-hidden="true"></ion-icon>
+                  </div>
+                  <div class="reason-details">
+                    <p class="reason-name">{{ spec.name }}</p>
+                  </div>
+                  <ion-icon name="chevron-forward-outline" class="reason-arrow" aria-hidden="true"></ion-icon>
+                </button>
+              }
             </div>
-
-            <app-search-bar
-              [who]="initialWho"
-              [where]="initialWhere"
-              (search)="onSearch($event)"
-              (practitionerSelected)="startBookingWithPractitioner($event)"
-            ></app-search-bar>
-
-            @if (hasSearched()) {
-              <div class="results-header">
-                <div class="section-title-group">
-                  <h2 class="section-title">{{ 'map.resultsTitle' | translate }}</h2>
-                  @if (!isSearching() && searchResults().length > 0) {
-                    <span class="section-badge">{{ searchResults().length }} {{ 'common.total' | translate }}</span>
-                  }
-                </div>
-              </div>
-
-              <div class="results-body">
-                <div class="list-panel">
-                  @if (isSearching()) {
-                    <div class="loading-container">
-                      <ion-spinner name="crescent" color="primary"></ion-spinner>
-                    </div>
-                  } @else if (searchResults().length === 0) {
-                    <div class="empty-state">
-                      <ion-icon name="business-outline" aria-hidden="true"></ion-icon>
-                      <span>{{ 'map.noResults' | translate }}</span>
-                    </div>
-                  } @else {
-                    <div class="org-list">
-                      @for (item of searchResults(); track item.id) {
-                        <app-search-result-card
-                          [item]="item"
-                          [selected]="isSelected(item)"
-                          (itemClick)="startBookingWithPractitioner($event)"
-                          (book)="startBookingWithIntent($event)"
-                        ></app-search-result-card>
-                      }
-                    </div>
-                  }
-                </div>
-
-                @if (!isSearching() && searchResults().length > 0) {
-                  <app-search-map
-                    class="map-panel"
-                    [items]="searchResults()"
-                    (markerSelected)="onMarkerSelected($event)"
-                  ></app-search-map>
-                }
+            @if (specialities().length === 0) {
+              <div class="empty-state">
+                <ion-icon name="information-circle-outline" aria-hidden="true"></ion-icon>
+                <span>{{ 'newRequest.noSpecialties' | translate }}</span>
               </div>
             }
           </div>

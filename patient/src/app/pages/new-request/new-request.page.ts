@@ -22,15 +22,10 @@ import { DoctorService } from '../../core/services/doctor.service';
 import { ConsultationService, ConsultationRequestData } from '../../core/services/consultation.service';
 import { AuthService } from '../../core/services/auth.service';
 import { AuthFormComponent, AuthFormMode } from '../../shared/components/auth-form/auth-form.component';
-import { PractitionerSearchService } from '../../core/services/practitioner-search.service';
 import { Speciality, Doctor } from '../../core/models/doctor.model';
 import { Reason, Slot, CustomField } from '../../core/models/consultation.model';
-import { BookingIntent, SearchItem, SearchQuery } from '../../core/models/search.model';
 import { AppHeaderComponent } from '../../shared/app-header/app-header.component';
 import { AppFooterComponent } from '../../shared/app-footer/app-footer.component';
-import { SearchBarComponent } from '../../shared/components/search-bar/search-bar.component';
-import { SearchMapComponent } from '../../shared/components/search-map/search-map.component';
-import { SearchResultCardComponent } from '../../shared/components/search-result-card/search-result-card.component';
 
 const BOOKING_DRAFT_KEY = 'hcw_booking_draft';
 
@@ -59,9 +54,6 @@ interface BookingDraft {
     IonTextarea,
     AppHeaderComponent,
     AppFooterComponent,
-    SearchBarComponent,
-    SearchMapComponent,
-    SearchResultCardComponent,
     AuthFormComponent,
     TranslatePipe
   ]
@@ -79,16 +71,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   registrationEnabled = signal(false);
 
   selectedSpeciality = signal<Speciality | null>(null);
-
-  // The first step is a directory search: patients look for a practitioner,
-  // a facility or a speciality, then pick a slot from the results.
-  hasSearched = signal(false);
-  isSearching = signal(false);
-  searchResults = signal<SearchItem[]>([]);
-  selectedItemId = signal<string | null>(null);
-  // Prefill for a search started from the dashboard.
-  initialWho = '';
-  initialWhere = '';
+  specialities = signal<Speciality[]>([]);
 
   reasons = signal<Reason[]>([]);
   selectedReason = signal<Reason | null>(null);
@@ -114,7 +97,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
 
   stepTitle = computed(() => {
     switch (this.currentStep()) {
-      case 1: return this.t.instant('map.searchTitle');
+      case 1: return this.t.instant('newRequest.chooseSpecialty');
       case 2: return this.t.instant('newRequest.selectReason');
       case 3: return this.t.instant('newRequest.selectDoctor');
       case 4: return this.t.instant('newRequest.chooseTimeSlot');
@@ -167,7 +150,6 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     private doctorService: DoctorService,
     private consultationService: ConsultationService,
     private authService: AuthService,
-    private searchService: PractitionerSearchService,
   ) {}
 
   ngOnInit() {
@@ -187,12 +169,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       return;
     }
 
-    // Coming from the dashboard: the terms were typed there, run them here.
-    this.initialWho = this.readParam(params, 'who');
-    this.initialWhere = this.readParam(params, 'where');
-    if (this.initialWho || this.initialWhere) {
-      this.onSearch({ who: this.initialWho, where: this.initialWhere });
-    }
+    this.loadSpecialities();
   }
 
   // Query params are whatever the URL holds: a hand-edited or stale link can
@@ -266,61 +243,30 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Directory search (step 1)
-  // ---------------------------------------------------------------------------
-
-  onSearch(query: SearchQuery): void {
-    this.hasSearched.set(true);
-    this.isSearching.set(true);
-    this.selectedItemId.set(null);
-    this.searchService.search(query)
+  loadSpecialities(): void {
+    this.isLoading.set(true);
+    this.specialityService.getSpecialities()
       .pipe(takeUntil(this.destroy$))
       .subscribe({
-        next: (items) => {
-          this.searchResults.set(items);
-          this.isSearching.set(false);
+        next: (specialities) => {
+          this.specialities.set(specialities);
+          if (specialities.length === 1) {
+            this.selectSpeciality(specialities[0]);
+            return;
+          }
+          this.isLoading.set(false);
         },
         error: () => {
-          this.searchResults.set([]);
-          this.isSearching.set(false);
+          this.showToast(this.t.instant('newRequest.failedSpecialties'), 'danger');
+          this.isLoading.set(false);
         }
       });
   }
 
-  clearSearch(): void {
-    this.hasSearched.set(false);
-    this.searchResults.set([]);
-    this.selectedItemId.set(null);
-  }
-
-  isSelected(item: SearchItem): boolean {
-    return this.selectedItemId() === item.id;
-  }
-
-  onMarkerSelected(item: SearchItem): void {
-    this.selectedItemId.set(item.id);
-  }
-
-  // A result with no slot context yet: fall back to the practitioner's first
-  // speciality, which is the one the wizard will offer reasons for.
-  startBookingWithPractitioner(item: SearchItem): void {
-    this.startBookingWithIntent({ item, specialityId: null, slot: null });
-  }
-
-  startBookingWithIntent(intent: BookingIntent): void {
-    const doctor = intent.item.doctor;
-    if (!doctor) {
-      return;
-    }
-
-    const specialityId = intent.specialityId ?? doctor.specialities?.[0]?.id ?? null;
-    if (!specialityId) {
-      this.showToast(this.t.instant('newRequest.noSpecialties'), 'warning');
-      return;
-    }
-
-    this.startBooking(doctor.pk, specialityId, intent.slot);
+  selectSpeciality(speciality: Speciality): void {
+    this.selectedSpeciality.set(speciality);
+    this.loadReasons(speciality.id);
+    this.currentStep.set(2);
   }
 
   loadReasons(specialityId: number): void {
@@ -419,7 +365,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   getDoctorFullName(doctor: Doctor): string {
-    return `Dr. ${doctor.first_name} ${doctor.last_name}`;
+    return `${doctor.first_name} ${doctor.last_name}`.trim();
   }
 
   loadAvailableSlots(reasonId: number): void {
@@ -573,19 +519,16 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     const step = this.currentStep();
     switch (step) {
       case 1:
-        // Results are a state of the first step, not a step of their own:
-        // going back drops them and shows the speciality grid again.
-        if (this.hasSearched()) {
-          this.clearSearch();
-        } else {
-          this.navCtrl.back();
-        }
+        this.navCtrl.back();
         break;
       case 2:
-        // Nothing to go back to inside the wizard when it started here: leave
-        // it and land back on the page that opened it.
-        if (this.enteredOnDoctor) {
-          this.leaveToDoctor();
+        // Nothing to go back to inside the wizard when it started here or only one support category exists.
+        if (this.enteredOnDoctor || this.specialities().length <= 1) {
+          if (this.enteredOnDoctor) {
+            this.leaveToDoctor();
+          } else {
+            this.navCtrl.back();
+          }
         } else {
           this.currentStep.set(1);
         }
@@ -628,7 +571,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     }
 
     const pk = this.selectedDoctor()?.pk;
-    this.navCtrl.navigateBack(pk ? ['/practitioners', pk, 'public'] : '/map');
+    this.navCtrl.navigateBack(pk ? ['/practitioners', pk, 'public'] : '/home');
   }
 
   async confirmCancel(): Promise<void> {
