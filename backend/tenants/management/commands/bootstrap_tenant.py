@@ -235,6 +235,7 @@ class Command(BaseCommand):
                 patient_domain,
                 options["practitioner_base_url"],
                 options["patient_base_url"],
+                options["name"],
             )
 
         if not options["skip_email_check"]:
@@ -357,7 +358,7 @@ class Command(BaseCommand):
             self.stdout.write("Password login disabled (SSO only)")
 
     def _sync_urls(
-        self, primary_domain, patient_domain, practitioner_base_url, patient_base_url
+        self, primary_domain, patient_domain, practitioner_base_url, patient_base_url, name=None
     ):
         # Explicit base URLs win, otherwise assume https on the tenant domains
         practitioner_url = practitioner_base_url or f"https://{primary_domain}"
@@ -365,6 +366,11 @@ class Command(BaseCommand):
             f"https://{patient_domain}" if patient_domain else None
         )
 
+        if name:
+            config.site_name = name
+        if not config.default_phone_region:
+            config.default_phone_region = "IN"
+        config.backend_base_url = f"https://{primary_domain}"
         config.practitioner_base_url = practitioner_url
         self.stdout.write(f"Practitioner base URL set to {practitioner_url}")
         if patient_url:

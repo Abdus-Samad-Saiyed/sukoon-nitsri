@@ -26,19 +26,16 @@ import { EncryptionService } from '../../../../core/services/encryption.service'
 import { ToasterService } from '../../../../core/services/toaster.service';
 import { VideoCallService } from '../../../../core/services/video-call.service';
 import { ConnectionStatus, VideoProvider } from '../../../../core/services/video-call.types';
-import { IUser, IUserUpdateRequest, ILanguage, IDavAppPassword } from '../../models/user';
+import { IUser, IUserUpdateRequest, ILanguage } from '../../models/user';
 import { CommunicationMethodEnum } from '../../constants/user';
 
 import { Page } from '../../../../core/components/page/page';
 import { Tabs, TabItem } from '../../../../shared/components/tabs/tabs';
 import { Loader } from '../../../../shared/components/loader/loader';
-import { Badge } from '../../../../shared/components/badge/badge';
 import { Select } from '../../../../shared/ui-components/select/select';
 import { Svg } from '../../../../shared/ui-components/svg/svg';
 import { Button } from '../../../../shared/ui-components/button/button';
-import { Label } from '../../../../shared/ui-components/label/label';
 
-import { BadgeTypeEnum } from '../../../../shared/constants/badge';
 import {
   ButtonSizeEnum,
   ButtonStateEnum,
@@ -48,7 +45,6 @@ import { SelectOption } from '../../../../shared/models/select';
 import { ValidationService } from '../../../../core/services/validation.service';
 import { TranslationService } from '../../../../core/services/translation.service';
 import { getErrorMessage } from '../../../../core/utils/error-helper';
-import { TIMEZONE_OPTIONS } from '../../../../shared/constants/timezone';
 import { TranslatePipe } from '@ngx-translate/core';
 
 type TestStatus = 'idle' | 'testing' | 'working' | 'error' | 'playing';
@@ -62,10 +58,8 @@ type TestStatus = 'idle' | 'testing' | 'working' | 'error' | 'playing';
     Page,
     Tabs,
     Loader,
-    Badge,
     Select,
     Button,
-    Label,
     CommonModule,
     FormsModule,
     ReactiveFormsModule,
@@ -82,7 +76,6 @@ export class UserProfile implements OnInit, OnDestroy {
   private t = inject(TranslationService);
   private videoCallService = inject(VideoCallService);
 
-  protected readonly BadgeTypeEnum = BadgeTypeEnum;
   protected readonly ButtonSizeEnum = ButtonSizeEnum;
   protected readonly ButtonStyleEnum = ButtonStyleEnum;
   protected readonly ButtonStateEnum = ButtonStateEnum;
@@ -92,10 +85,6 @@ export class UserProfile implements OnInit, OnDestroy {
   isLoadingUser = signal(false);
   isSaving = signal(false);
   isUploadingAvatar = signal(false);
-  caldavUrlCopied = signal(false);
-  caldavUrl = `${window.location.origin}/dav/calendar/`;
-  carddavUrl = `${window.location.origin}/dav/addressbook/`;
-  carddavUrlCopied = signal(false);
   customFields = signal<any[]>([]);
   customFieldValues: Record<number, string> = {};
 
@@ -108,26 +97,17 @@ export class UserProfile implements OnInit, OnDestroy {
   encryptionNewPassphrase = '';
   encryptionConfirmPassphrase = '';
 
-  davPasswords = signal<IDavAppPassword[]>([]);
-  isLoadingDavPasswords = signal(false);
-  newDavPasswordLabel = '';
-  newlyCreatedToken = signal<string | null>(null);
-  showCreateDavForm = signal(false);
-  davLoginCopied = signal(false);
-  davTokenCopied = signal(false);
-
   profileForm: FormGroup;
 
   // Tab system
-  activeTab = signal<'profile' | 'system-test' | 'dav'>('profile');
+  activeTab = signal<'profile' | 'system-test'>('profile');
   tabItems = computed<TabItem[]>(() => [
     { id: 'profile', label: this.t.instant('userProfile.tabProfile') },
     { id: 'system-test', label: this.t.instant('userProfile.tabSystemTest') },
-    { id: 'dav', label: this.t.instant('userProfile.tabDav') },
   ]);
 
   setActiveTab(tab: string): void {
-    this.activeTab.set(tab as 'profile' | 'system-test' | 'dav');
+    this.activeTab.set(tab as 'profile' | 'system-test');
   }
 
   // System test state
@@ -173,11 +153,12 @@ export class UserProfile implements OnInit, OnDestroy {
     ];
     const allowed = this.availableCommunicationMethods();
     if (!allowed.length) {
-      return allOptions;
+      return allOptions.filter(
+        opt => opt.value === CommunicationMethodEnum.EMAIL
+      );
     }
     return allOptions.filter(opt => allowed.includes(opt.value as string));
   }
-  timezoneOptions: SelectOption[] = TIMEZONE_OPTIONS;
   languageOptions = signal<SelectOption[]>([]);
   preferredLanguageOptions = signal<SelectOption[]>([]);
 
@@ -195,7 +176,7 @@ export class UserProfile implements OnInit, OnDestroy {
       mobile_phone_number: [''],
       communication_method: ['email', [Validators.required]],
       preferred_language: [null],
-      timezone: ['UTC', Validators.required],
+      timezone: ['Asia/Kolkata', Validators.required],
       language_ids: [[]],
     });
   }
@@ -205,7 +186,6 @@ export class UserProfile implements OnInit, OnDestroy {
     this.loadDropdownData();
     this.setupLivekitSubscriptions();
     this.refreshEncryptionStatus();
-    this.loadDavPasswords();
   }
 
   private async refreshEncryptionStatus(): Promise<void> {
@@ -360,7 +340,7 @@ export class UserProfile implements OnInit, OnDestroy {
       mobile_phone_number: user.mobile_phone_number || '',
       communication_method: user.communication_method || 'email',
       preferred_language: user.preferred_language || null,
-      timezone: user.timezone || 'UTC',
+      timezone: 'Asia/Kolkata',
       language_ids: languageIds,
     });
   }
@@ -469,12 +449,6 @@ export class UserProfile implements OnInit, OnDestroy {
 
   private getLanguageIds(languageIds: number[]): number[] {
     return languageIds || [];
-  }
-
-  copyCaldavUrl(): void {
-    navigator.clipboard.writeText(this.caldavUrl);
-    this.caldavUrlCopied.set(true);
-    setTimeout(() => this.caldavUrlCopied.set(false), 2000);
   }
 
   getInitials(): string {
@@ -996,62 +970,4 @@ export class UserProfile implements OnInit, OnDestroy {
 
     this.videoCallService.disconnect();
   }
-
-  loadDavPasswords(): void {
-    this.isLoadingDavPasswords.set(true);
-    this.userService.getDavPasswords()
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: passwords => {
-          this.davPasswords.set(passwords);
-          this.isLoadingDavPasswords.set(false);
-        },
-        error: () => this.isLoadingDavPasswords.set(false),
-      });
-  }
-
-  createDavPassword(): void {
-    if (!this.newDavPasswordLabel.trim()) return;
-    this.userService.createDavPassword(this.newDavPasswordLabel)
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: password => {
-          this.newlyCreatedToken.set(password.token);
-          this.newDavPasswordLabel = '';
-          this.showCreateDavForm.set(false);
-          this.loadDavPasswords();
-        },
-      });
-  }
-
-  deleteDavPassword(id: number): void {
-    this.userService.deleteDavPassword(id)
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: () => this.loadDavPasswords(),
-      });
-  }
-
-  copyCarddavUrl(): void {
-    navigator.clipboard.writeText(this.carddavUrl);
-    this.carddavUrlCopied.set(true);
-    setTimeout(() => this.carddavUrlCopied.set(false), 2000);
-  }
-
-  copyDavToken(): void {
-    const token = this.newlyCreatedToken();
-    if (!token) return;
-    navigator.clipboard.writeText(token);
-    this.davTokenCopied.set(true);
-    setTimeout(() => this.davTokenCopied.set(false), 2000);
-  }
-
-  copyDavLogin(): void {
-    const email = this.user()?.email;
-    if (!email) return;
-    navigator.clipboard.writeText(email);
-    this.davLoginCopied.set(true);
-    setTimeout(() => this.davLoginCopied.set(false), 2000);
-  }
-
 }

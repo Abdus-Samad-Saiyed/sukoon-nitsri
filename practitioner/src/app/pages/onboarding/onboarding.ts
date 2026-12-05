@@ -20,7 +20,6 @@ import { RoutePaths } from '../../core/constants/routes';
 import { IUserUpdateRequest } from '../../modules/user/models/user';
 import { CommunicationMethodEnum } from '../../modules/user/constants/user';
 import { SelectOption } from '../../shared/models/select';
-import { TIMEZONE_OPTIONS } from '../../shared/constants/timezone';
 
 import { Typography } from '../../shared/ui-components/typography/typography';
 import { Button } from '../../shared/ui-components/button/button';
@@ -70,7 +69,6 @@ export class OnboardingPage implements OnInit, OnDestroy {
   newPassphraseForUser = signal<string | null>(null);
   currentUserId: number | null = null;
 
-  timezoneOptions: SelectOption[] = TIMEZONE_OPTIONS;
   preferredLanguageOptions = signal<SelectOption[]>([]);
   availableCommunicationMethods = signal<string[]>([]);
 
@@ -87,7 +85,9 @@ export class OnboardingPage implements OnInit, OnDestroy {
     ];
     const allowed = this.availableCommunicationMethods();
     if (!allowed.length) {
-      return allOptions;
+      return allOptions.filter(
+        opt => opt.value === CommunicationMethodEnum.EMAIL
+      );
     }
     return allOptions.filter(opt => allowed.includes(opt.value as string));
   }
@@ -104,7 +104,7 @@ export class OnboardingPage implements OnInit, OnDestroy {
     this.onboardingForm = this.fb.group({
       communication_method: ['email', [Validators.required]],
       timezone: [
-        Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        'Asia/Kolkata',
         [Validators.required],
       ],
       preferred_language: [null],
@@ -181,10 +181,7 @@ export class OnboardingPage implements OnInit, OnDestroy {
 
           this.onboardingForm.patchValue({
             communication_method: user.communication_method || 'email',
-            timezone:
-              Intl.DateTimeFormat().resolvedOptions().timeZone ||
-              user.timezone ||
-              'UTC',
+            timezone: 'Asia/Kolkata',
             preferred_language: currentLang?.code || null,
             mobile_phone_number: user.mobile_phone_number || '',
           });

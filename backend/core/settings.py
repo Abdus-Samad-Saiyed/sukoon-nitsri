@@ -271,15 +271,10 @@ USE_I18N = True
 
 USE_TZ = True
 
+MODELTRANSLATION_LANGUAGES = ("en", "ar", "de", "es", "fr", "it", "uk")
 gettext = lambda s: s
 LANGUAGES = (
     ("en", gettext("English")),
-    ("ar", gettext("Arabic")),
-    ("de", gettext("German")),
-    ("es", gettext("Spanish")),
-    ("fr", gettext("French")),
-    ("it", gettext("Italian")),
-    ("uk", gettext("Ukrainian")),
 )
 
 # Static files (CSS, JavaScript, Images)
@@ -406,7 +401,7 @@ SWAGGER_SETTINGS = {
 }
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "HCW@Home API",
+    "TITLE": "Sukoon @ NITSRI API",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "SWAGGER_UI_DIST": "SIDECAR",
@@ -466,7 +461,7 @@ LOCATION_FIELD = {
 NOMINATIM_URL = os.getenv(
     "NOMINATIM_URL", "https://nominatim.openstreetmap.org/search"
 )
-NOMINATIM_USER_AGENT = os.getenv("NOMINATIM_USER_AGENT", "HCW-Home/1.0")
+NOMINATIM_USER_AGENT = os.getenv("NOMINATIM_USER_AGENT", "Sukoon-NITSRI/1.0")
 # Celery rate limit syntax ("1/s", "20/s", "600/m"). Empty means no limit at
 # all, which only ever makes sense on an instance you own.
 NOMINATIM_RATE_LIMIT = os.getenv("NOMINATIM_RATE_LIMIT", "1/s") or None
@@ -556,7 +551,7 @@ FCM_DJANGO_SETTINGS = {
 WEBPUSH_VAPID_PRIVATE_KEY = os.getenv("WEBPUSH_VAPID_PRIVATE_KEY")
 WEBPUSH_VAPID_PUBLIC_KEY = os.getenv("WEBPUSH_VAPID_PUBLIC_KEY")
 WEBPUSH_VAPID_CLAIMS_EMAIL = os.getenv(
-    "WEBPUSH_VAPID_CLAIMS_EMAIL", "mailto:admin@hcw-at-home.com"
+    "WEBPUSH_VAPID_CLAIMS_EMAIL", "mailto:admin@sukoon.campus-nexus.online"
 )
 
 ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY")
@@ -697,14 +692,6 @@ UNFOLD = {
                         ),
                     },
                     {
-                        "title": _("Support Areas"),
-                        "icon": "psychology",
-                        "link": reverse_lazy("admin:users_speciality_changelist"),
-                        "permission": lambda request: request.user.has_perm(
-                            "users.view_speciality"
-                        ),
-                    },
-                    {
                         "title": _("Session Types"),
                         "icon": "list",
                         "link": reverse_lazy("admin:consultations_reason_changelist"),
@@ -795,7 +782,7 @@ UNFOLD = {
 # picked up by makemessages.
 CONSTANCE_CONFIG = {
     "site_name": (
-        "HCW@Home",
+        "Sukoon @ NITSRI",
         gettext_noop("The name of the application displayed to users"),
     ),
     "patient_base_url": (
@@ -1173,16 +1160,8 @@ CONSTANCE_CONFIG_FIELDSETS = {
         "appointment_outcome_lookback_days",
     ),
     gettext_noop("Data Retention"): ("consultation_auto_delete_hours", "auto_close_temporary_consultations_minutes", "temporary_user_auto_delete"),
-    gettext_noop("Security"): ("temporary_participant_token_expiry_hours", "instance_signature"),
-    gettext_noop("Mobile App"): (
-        "enable_deeplink",
-        "force_mobile_app",
-        "mobile_android_package",
-        "mobile_android_store_url",
-        "mobile_ios_store_url",
-    ),
+    gettext_noop("Security"): ("temporary_participant_token_expiry_hours",),
     gettext_noop("Uploads"): ("max_upload_size_mb",),
-    gettext_noop("Geocoding"): ("nominatim_url",),
     gettext_noop("Authentication"): ("disable_password_login", "enable_patient_password_login", "enable_registration"),
     gettext_noop("Visibility"): ("users_visibility", "patient_visibility", "patient_visibility_requires_confirmation", "public_organisations"),
     gettext_noop("Video Features"): (
@@ -1191,7 +1170,7 @@ CONSTANCE_CONFIG_FIELDSETS = {
         "enable_live_transcription",
         "whisper_model",
     ),
-    gettext_noop("Patient Management"): (
+    gettext_noop("Student Management"): (
         "force_temporary_patients",
         "default_phone_region",
     ),
@@ -1199,13 +1178,6 @@ CONSTANCE_CONFIG_FIELDSETS = {
         "encryption_enabled",
         "master_public_key",
         "master_public_key_fingerprint",
-    ),
-    gettext_noop("FHIR external identifiers"): (
-        "fhir_external_appointment_system",
-        "fhir_external_encounter_system",
-        "fhir_external_patient_system",
-        "fhir_external_practitioner_system",
-        "fhir_external_medicationrequest_system",
     ),
     gettext_noop("Calendar appearance"): (
         "calendar_first_day_of_week",
@@ -1217,6 +1189,20 @@ CONSTANCE_CONFIG_FIELDSETS = {
         "calendar_rotation_anchor_date",
     ),
     gettext_noop("Email"): ("email_logo_mode", "email_media_base_url"),
+    gettext_noop("Legacy / Unused"): (
+        "instance_signature",
+        "enable_deeplink",
+        "force_mobile_app",
+        "mobile_android_package",
+        "mobile_android_store_url",
+        "mobile_ios_store_url",
+        "nominatim_url",
+        "fhir_external_appointment_system",
+        "fhir_external_encounter_system",
+        "fhir_external_patient_system",
+        "fhir_external_practitioner_system",
+        "fhir_external_medicationrequest_system",
+    ),
 }
 
 # Short HTML-safe description rendered at the top of each Constance tab in
@@ -1246,47 +1232,28 @@ CONSTANCE_FIELDSET_DESCRIPTIONS = {
     gettext_noop("Security"): gettext_noop(
         "Lifetime of one-time access tokens issued to temporary participants."
     ),
-    gettext_noop("Mobile App"): gettext_noop(
-        "Native patient app integration: show the 'open in app' banner on the "
-        "web login, and the store/package identifiers used to deep-link or "
-        "redirect to the right store. Values default to the MOBILE_* env vars "
-        "and can be overridden per instance here."
-    ),
     gettext_noop("Uploads"): gettext_noop(
         "Maximum file size accepted for message attachments."
-    ),
-    gettext_noop("Geocoding"): gettext_noop(
-        "Which Nominatim instance turns addresses into the coordinates the "
-        "patient map is built on. Defaults to the NOMINATIM_URL env var, and "
-        "to the public OpenStreetMap instance when that is unset — the public "
-        "one is capped at one request per second, so a large user base is "
-        "better served by your own."
     ),
     gettext_noop("Authentication"): gettext_noop(
         "Toggles for password-based login and self-service registration. "
         "Disable password login to force SSO."
     ),
     gettext_noop("Visibility"): gettext_noop(
-        "Controls which users and patients each practitioner can see across "
+        "Controls which users and students each counsellor can see across "
         "the platform."
     ),
     gettext_noop("Video Features"): gettext_noop(
         "Default media-server provider used by the frontends, plus optional "
         "recording and live transcription."
     ),
-    gettext_noop("Patient Management"): gettext_noop(
-        "Defaults applied when creating new patient accounts."
+    gettext_noop("Student Management"): gettext_noop(
+        "Defaults applied when creating new student accounts."
     ),
     gettext_noop("Encryption"): gettext_noop(
         "Global toggle for end-to-end encryption of follow-ups and messages, "
         "and the recovery master public key. See the Encryption admin page "
         "for full details."
-    ),
-    gettext_noop("FHIR external identifiers"): gettext_noop(
-        "<strong>OzoneHIS / OpenMRS integration.</strong> Identifier.system "
-        "URLs used by your external partner when posting FHIR resources. "
-        "Set each one to match the URL your partner emits — leave blank to "
-        "disable external-identifier handling for that resource type."
     ),
     gettext_noop("Calendar appearance"): gettext_noop(
         "First day of the week, plus optional background colorization of the "
@@ -1299,6 +1266,10 @@ CONSTANCE_FIELDSET_DESCRIPTIONS = {
         "inline</strong> attaches the image to each message so it always "
         "displays; <strong>Media URL</strong> links to the stored file "
         "(lighter, but many clients block remote images by default)."
+    ),
+    gettext_noop("Legacy / Unused"): gettext_noop(
+        "Upstream HCW@Home integration settings (native mobile app, Nominatim "
+        "geocoding, FHIR). Not required for Sukoon @ NITSRI."
     ),
 }
 

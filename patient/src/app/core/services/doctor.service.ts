@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { ApiService, PaginatedResponse } from './api.service';
 import { Doctor } from '../models/doctor.model';
-import { Slot } from '../models/consultation.model';
+import { Reason as ConsultationReason, Slot } from '../models/consultation.model';
 
 export interface DoctorFilters {
   page?: number;
@@ -46,6 +46,14 @@ export class DoctorService {
 
   getPublicPractitioner(id: number): Observable<Doctor> {
     return this.api.get<Doctor>(`/practitioners/${id}/public/`);
+  }
+
+  getReasons(): Observable<ConsultationReason[]> {
+    return this.api.get<ConsultationReason[]>('/reasons/');
+  }
+
+  getDoctorsByReason(reasonId: number): Observable<Doctor[]> {
+    return this.api.get<Doctor[]>(`/reasons/${reasonId}/doctors/`);
   }
 
   getDoctorsBySpeciality(specialityId: number): Observable<Doctor[]> {

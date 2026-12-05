@@ -13,9 +13,7 @@ redis:
   address: redis:6379
   db: 1
 
-keys:
-  devkey: secret
-
+# API keys are injected via LIVEKIT_KEYS in docker-compose.yml (.env)
 turn:
   enabled: true
   udp_port: 3478

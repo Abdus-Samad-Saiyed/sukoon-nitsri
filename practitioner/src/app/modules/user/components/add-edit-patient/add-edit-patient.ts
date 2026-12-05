@@ -21,7 +21,6 @@ import { CommunicationMethodEnum, CommunicationMethodOptions } from '../../const
 import { phoneValidator } from '../../../../shared/tools/phone-number-validator';
 import { CustomField } from '../../../../core/models/consultation';
 import { SelectOption } from '../../../../shared/models/select';
-import { TIMEZONE_OPTIONS } from '../../../../shared/constants/timezone';
 import { getErrorMessage } from '../../../../core/utils/error-helper';
 import { TranslatePipe } from '@ngx-translate/core';
 import { TranslationService } from '../../../../core/services/translation.service';
@@ -120,7 +119,6 @@ export class AddEditPatient implements OnInit, OnDestroy {
   customFieldsForm!: FormGroup;
   loading = false;
   languageOptions: SelectOption[] = [];
-  timezoneOptions: SelectOption[] = TIMEZONE_OPTIONS;
   communicationMethodOptions: SelectOption[] = [];
   private availableCommunicationMethods: string[] = [];
   /** Region used to read national numbers; empty = only +XX is accepted. */
@@ -355,8 +353,7 @@ export class AddEditPatient implements OnInit, OnDestroy {
   // For a new contact, default timezone/language to the current practitioner's;
   // when editing, keep the contact's own values.
   private defaultTimezone(p: IUser | null): string {
-    if (p?.timezone) return p.timezone;
-    return this.userService.currentUserValue?.timezone || 'UTC';
+    return p?.timezone || 'Asia/Kolkata';
   }
 
   private defaultLanguage(p: IUser | null): number | string | null {

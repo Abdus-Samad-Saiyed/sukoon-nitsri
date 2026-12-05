@@ -12,7 +12,7 @@ class AssignmentHandler(BaseAssignmentHandler):
     """
 
     display_name = "Create followup and assign to queue / group"
-    required_fields = ["queue_assignee", "speciality"]
+    required_fields = ["queue_assignee"]
 
     def process(self):
         """

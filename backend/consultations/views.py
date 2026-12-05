@@ -211,6 +211,23 @@ class ConsultationViewSet(FhirViewSetMixin, CreatedByMixin, viewsets.ModelViewSe
         qs = annotate_unassigned_request(qs)
         return qs
 
+    @action(detail=True, methods=["get"])
+    def doctors(self, request, pk=None):
+        """Return active counsellors available for this session type."""
+        from users.serializers import UserDetailsSerializer
+
+        reason = self.get_object()
+        if reason.speciality_id:
+            doctors = User.objects.filter(
+                specialities=reason.speciality,
+                is_practitioner=True,
+                is_active=True,
+            )
+        else:
+            doctors = User.objects.filter(is_practitioner=True, is_active=True)
+        doctors = doctors.select_related("main_organisation").order_by("first_name", "last_name")
+        return Response(UserDetailsSerializer(doctors, many=True).data)
+
     @action(detail=True, methods=["post"])
     def mark_read(self, request, pk=None):
         """Mark all messages in a consultation as read for the current user."""
@@ -1597,7 +1614,17 @@ class ReasonSlotsView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-        practitioners_query = User.objects.filter(specialities=reason.speciality)
+        if reason.speciality_id:
+            practitioners_query = User.objects.filter(
+                specialities=reason.speciality,
+                is_practitioner=True,
+                is_active=True,
+            )
+        else:
+            practitioners_query = User.objects.filter(
+                is_practitioner=True,
+                is_active=True,
+            )
         if user_id_filter:
             practitioners_query = practitioners_query.filter(id=user_id_filter)
         if organisation_id_filter:
@@ -2121,6 +2148,23 @@ class ReasonViewSet(viewsets.ReadOnlyModelViewSet):
             qs = qs.filter(id__in=ids)
 
         return qs
+
+    @action(detail=True, methods=["get"])
+    def doctors(self, request, pk=None):
+        """Return active counsellors available for this session type."""
+        from users.serializers import UserDetailsSerializer
+
+        reason = self.get_object()
+        if reason.speciality_id:
+            doctors = User.objects.filter(
+                specialities=reason.speciality,
+                is_practitioner=True,
+                is_active=True,
+            )
+        else:
+            doctors = User.objects.filter(is_practitioner=True, is_active=True)
+        doctors = doctors.select_related("main_organisation").order_by("first_name", "last_name")
+        return Response(UserDetailsSerializer(doctors, many=True).data)
 
 
 class ReminderViewSet(CreatedByMixin, viewsets.ModelViewSet):

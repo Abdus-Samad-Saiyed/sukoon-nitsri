@@ -200,7 +200,6 @@ class UserAdmin(BaseUserAdmin, ModelAdmin, ImportExportModelAdmin):
         "temporary",
         "timezone",
         "languages_display",
-        "specialities_display",
         "created_by",
     ]
 
@@ -208,10 +207,9 @@ class UserAdmin(BaseUserAdmin, ModelAdmin, ImportExportModelAdmin):
         "is_practitioner",
         "imported",
         "languages",
-        "specialities",
     )
     filter_horizontal = ()
-    autocomplete_fields = ["main_organisation", "organisations", "specialities", "languages"]
+    autocomplete_fields = ["main_organisation", "organisations", "languages"]
 
     # Each fieldset carrying the "tab" class is rendered as a tab by Unfold
     fieldsets = (
@@ -253,7 +251,6 @@ class UserAdmin(BaseUserAdmin, ModelAdmin, ImportExportModelAdmin):
                     "picture",
                     "main_organisation",
                     "organisations",
-                    "specialities",
                     "languages",
                     "preferred_language",
                     "communication_method",

@@ -15,8 +15,8 @@ class AssignmentHandler(BaseAssignmentHandler):
     Creates consultation and appointment with mandatory doctor assignment.
     """
 
-    display_name = "Lookup doctor from speciality, create follow and appointment based on slot"
-    required_fields = ["speciality", "skip_doctor_selection"]
+    display_name = "Match counsellor availability and schedule appointment by slot"
+    required_fields = ["skip_doctor_selection"]
 
     def process(self):
         """
@@ -60,8 +60,15 @@ class AssignmentHandler(BaseAssignmentHandler):
                 return self.request.expected_with
             return None
 
-        # Find doctors with the required specialty
-        doctors = User.objects.filter(specialities=self.request.reason.speciality)
+        # Find active counsellors (filtered by speciality only if one is configured)
+        if self.request.reason.speciality_id:
+            doctors = User.objects.filter(
+                specialities=self.request.reason.speciality,
+                is_practitioner=True,
+                is_active=True,
+            )
+        else:
+            doctors = User.objects.filter(is_practitioner=True, is_active=True)
 
         if not doctors.exists():
             return None

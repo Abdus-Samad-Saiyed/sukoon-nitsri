@@ -618,10 +618,6 @@ class Reason(models.Model):
                 errors["user_assignee"] = _(
                     "User assignee must be empty for appointment assignment."
                 )
-            if self.speciality_id is None:
-                errors["speciality"] = _(
-                    "Speciality is required for appointment assignment."
-                )
 
         elif self.assignment_method == "queue":
             if self.queue_assignee_id is None:

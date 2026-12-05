@@ -19,11 +19,6 @@ export const routes: Routes = [
       import('./pages/app-required/app-required.page').then(m => m.AppRequiredPage),
   },
   {
-    path: 'map',
-    loadComponent: () => import('./pages/map/map.page').then(m => m.MapPage),
-    canActivate: [mobileAppRequiredGuard, PublicAccessGuard],
-  },
-  {
     path: 'untrusted-instance',
     loadComponent: () =>
       import('./pages/untrusted-instance/untrusted-instance.page').then(
@@ -115,12 +110,6 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/video-consultation/video-consultation.page').then(m => m.VideoConsultationPage),
     canActivate: [mobileAppRequiredGuard, AuthGuard, FirstLoginGuard, TermsGuard, EncryptionGuard],
     canDeactivate: [canDeactivateVideoCall],
-  },
-  {
-    // The practitioner sheet is the map page with that result expanded, so this
-    // URL and /map render the same screen.
-    path: 'practitioners/:pk/public',
-    loadComponent: () => import('./pages/map/map.page').then(m => m.MapPage),
   },
   {
     path: 'confirm-visibility',

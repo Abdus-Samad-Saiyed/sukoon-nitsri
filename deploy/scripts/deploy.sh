@@ -248,6 +248,10 @@ preflight() {
     warn "DJANGOSECRET_KEY looks like a placeholder in .env. Rotate it for production security!"
   fi
 
+  if [ -z "${LIVEKIT_API_SECRET:-}" ] || [ "${#LIVEKIT_API_SECRET}" -lt 32 ] || [[ "${LIVEKIT_API_SECRET:-}" == changeme* ]]; then
+    warn "LIVEKIT_API_SECRET is missing, a placeholder, or shorter than 32 chars. LiveKit requires >= 32 chars in production!"
+  fi
+
   # Uploads volume ownership check (containers run as uid 1000)
   mkdir -p "${REPO_DIR}/data/uploads" "${REPO_DIR}/data/backups"
   if [ "$(stat -c '%u' "${REPO_DIR}/data/uploads" 2>/dev/null || echo 1000)" != "1000" ]; then
@@ -597,6 +601,15 @@ verify_deployment() {
       echo "  ${DC[*]} logs --tail=50 api gateway"
     else
       success "All gateway endpoints responded cleanly."
+    fi
+
+    local lk_port="${LIVEKIT_PORT:-7880}"
+    local lk_code
+    lk_code="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:${lk_port}/" || echo "000")"
+    if [ "${lk_code}" = "200" ]; then
+      printf "  %s%-20s -> HTTP %s%s\n" "${C_GREEN}" "livekit:${lk_port}" "${lk_code}" "${C_RESET}"
+    else
+      printf "  %s%-20s -> HTTP %s%s\n" "${C_YELLOW}" "livekit:${lk_port}" "${lk_code}" "${C_RESET}"
     fi
   fi
 }

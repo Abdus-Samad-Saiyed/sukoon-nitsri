@@ -342,7 +342,6 @@ class ReasonAdmin(ModelAdmin, TabbedTranslationAdmin):
     list_display = [
         "id",
         "name",
-        "speciality",
         "duration",
         "is_active",
         "skip_doctor_selection",
@@ -350,14 +349,14 @@ class ReasonAdmin(ModelAdmin, TabbedTranslationAdmin):
         "user_assignee",
     ]
     list_editable = ["is_active"]
-    list_filter = ["is_active", "skip_doctor_selection", "speciality", "queue_assignee"]
-    search_fields = ["name", "speciality__name"]
+    list_filter = ["is_active", "skip_doctor_selection", "queue_assignee"]
+    search_fields = ["name"]
     readonly_fields = ["created_at"]
-    autocomplete_fields = ["speciality", "user_assignee", "queue_assignee"]
+    autocomplete_fields = ["user_assignee", "queue_assignee"]
     inlines = [ReasonCustomFieldInline]
 
     fieldsets = (
-        (None, {"fields": ("name", "speciality", "duration", "is_active")}),
+        (None, {"fields": ("name", "duration", "is_active")}),
         ("Assignment", {"fields": ("assignment_method", "queue_assignee", "user_assignee", "skip_doctor_selection")}),
     )
 

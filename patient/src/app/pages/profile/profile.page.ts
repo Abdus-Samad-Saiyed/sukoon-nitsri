@@ -24,7 +24,6 @@ import { UserWebSocketService } from '../../core/services/user-websocket.service
 import { NotificationService } from '../../core/services/notification.service';
 import { TranslationService } from '../../core/services/translation.service';
 import { User } from '../../core/models/user.model';
-import { TIMEZONES } from '../../core/constants/timezone';
 import { AppHeaderComponent } from '../../shared/app-header/app-header.component';
 import { AppFooterComponent } from '../../shared/app-footer/app-footer.component';
 
@@ -71,7 +70,6 @@ export class ProfilePage implements OnInit {
   isSaving = false;
   fieldErrors: { [key: string]: string[] } = {};
 
-  timezones: string[] = TIMEZONES;
   availableLanguages = this.t.availableLanguages;
   communicationMethods: string[] = [];
 
@@ -141,7 +139,7 @@ export class ProfilePage implements OnInit {
           mobile_phone_number: user.mobile_phone_number,
           communication_method: user.communication_method,
           preferred_language: user.preferred_language,
-          timezone: user.timezone
+          timezone: 'Asia/Kolkata'
         };
         this.refreshEncryptionStatus();
       }
@@ -151,8 +149,10 @@ export class ProfilePage implements OnInit {
   loadConfig() {
     this.authService.getConfig().subscribe({
       next: (config: any) => {
-        if (config.communication_methods) {
+        if (config.communication_methods?.length) {
           this.communicationMethods = config.communication_methods;
+        } else {
+          this.communicationMethods = ['email'];
         }
         this.encryptionEnabled = !!config.encryption_enabled;
         this.refreshEncryptionStatus();

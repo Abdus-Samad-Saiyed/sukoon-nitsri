@@ -15,22 +15,20 @@ import {
   ViewWillEnter
 } from '@ionic/angular/standalone';
 import { TranslatePipe } from '@ngx-translate/core';
-import { Subject, takeUntil, forkJoin } from 'rxjs';
+import { Subject, takeUntil } from 'rxjs';
 import { TranslationService } from '../../core/services/translation.service';
-import { SpecialityService } from '../../core/services/speciality.service';
 import { DoctorService } from '../../core/services/doctor.service';
 import { ConsultationService, ConsultationRequestData } from '../../core/services/consultation.service';
 import { AuthService } from '../../core/services/auth.service';
 import { AuthFormComponent, AuthFormMode } from '../../shared/components/auth-form/auth-form.component';
-import { Speciality, Doctor } from '../../core/models/doctor.model';
+import { Doctor } from '../../core/models/doctor.model';
 import { Reason, Slot, CustomField } from '../../core/models/consultation.model';
 import { AppHeaderComponent } from '../../shared/app-header/app-header.component';
 import { AppFooterComponent } from '../../shared/app-footer/app-footer.component';
 
-const BOOKING_DRAFT_KEY = 'hcw_booking_draft';
+const BOOKING_DRAFT_KEY = 'sukoon_booking_draft';
 
 interface BookingDraft {
-  speciality: Speciality | null;
   doctor: Doctor | null;
   reason: Reason | null;
   slot: Slot | null;
@@ -65,13 +63,10 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   currentStep = signal(1);
   // Which form the sign-in step shows, if the user picked one yet.
   authMode = signal<AuthFormMode | null>(null);
-  totalSteps = 6;
+  totalSteps = 5;
   isLoading = signal(false);
   isSubmitting = signal(false);
   registrationEnabled = signal(false);
-
-  selectedSpeciality = signal<Speciality | null>(null);
-  specialities = signal<Speciality[]>([]);
 
   reasons = signal<Reason[]>([]);
   selectedReason = signal<Reason | null>(null);
@@ -97,12 +92,11 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
 
   stepTitle = computed(() => {
     switch (this.currentStep()) {
-      case 1: return this.t.instant('newRequest.chooseSpecialty');
-      case 2: return this.t.instant('newRequest.selectReason');
-      case 3: return this.t.instant('newRequest.selectDoctor');
-      case 4: return this.t.instant('newRequest.chooseTimeSlot');
-      case 5: return this.t.instant('newRequest.signInToContinue');
-      case 6: return this.t.instant('newRequest.reviewAndSubmit');
+      case 1: return this.t.instant('newRequest.selectReason');
+      case 2: return this.t.instant('newRequest.selectDoctor');
+      case 3: return this.t.instant('newRequest.chooseTimeSlot');
+      case 4: return this.t.instant('newRequest.signInToContinue');
+      case 5: return this.t.instant('newRequest.reviewAndSubmit');
       default: return this.t.instant('newRequest.newRequest');
     }
   });
@@ -146,7 +140,6 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     private alertCtrl: AlertController,
     private route: ActivatedRoute,
     private router: Router,
-    private specialityService: SpecialityService,
     private doctorService: DoctorService,
     private consultationService: ConsultationService,
     private authService: AuthService,
@@ -161,15 +154,14 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
 
     const params = this.route.snapshot.queryParamMap;
     const doctorId = Number(this.readParam(params, 'doctor_id'));
-    const specialityId = Number(this.readParam(params, 'speciality_id'));
 
-    if (doctorId && specialityId) {
+    if (doctorId) {
       this.enteredOnDoctor = true;
-      this.startBooking(doctorId, specialityId, this.slotFromParams(params, doctorId));
+      this.startBooking(doctorId, this.slotFromParams(params, doctorId));
       return;
     }
 
-    this.loadSpecialities();
+    this.loadReasons();
   }
 
   // Query params are whatever the URL holds: a hand-edited or stale link can
@@ -213,65 +205,27 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
    * the flow resumes at the reason step; a slot picked upfront is replayed once
    * the reason confirms it lasts as long.
    */
-  private startBooking(doctorId: number, specialityId: number, slot: Slot | null): void {
+  private startBooking(doctorId: number, slot: Slot | null): void {
     this.isLoading.set(true);
 
-    forkJoin({
-      specialities: this.specialityService.getSpecialities(),
-      doctor: this.doctorService.getPublicPractitioner(doctorId),
-    }).pipe(takeUntil(this.destroy$)).subscribe({
-      next: ({ specialities, doctor }) => {
-        const doctorSpecialities = doctor.specialities ?? [];
-
-        const filteredSpecialities = doctorSpecialities.length > 0
-          ? doctorSpecialities.filter(s => s.id === specialityId)
-          : specialities.filter(s => s.id === specialityId);
-
-        this.selectedSpeciality.set(filteredSpecialities[0] ?? null);
-
-        this.selectedDoctor.set(doctor);
-        this.pendingSlot = slot;
-
-        this.loadReasons(specialityId);
-        this.currentStep.set(2);
-        this.isLoading.set(false);
-      },
-      error: () => {
-        this.showToast(this.t.instant('newRequest.failedSpecialties'), 'danger');
-        this.isLoading.set(false);
-      }
-    });
-  }
-
-  loadSpecialities(): void {
-    this.isLoading.set(true);
-    this.specialityService.getSpecialities()
+    this.doctorService.getPublicPractitioner(doctorId)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
-        next: (specialities) => {
-          this.specialities.set(specialities);
-          if (specialities.length === 1) {
-            this.selectSpeciality(specialities[0]);
-            return;
-          }
-          this.isLoading.set(false);
+        next: (doctor) => {
+          this.selectedDoctor.set(doctor);
+          this.pendingSlot = slot;
+          this.loadReasons();
         },
         error: () => {
-          this.showToast(this.t.instant('newRequest.failedSpecialties'), 'danger');
+          this.showToast(this.t.instant('newRequest.failedDoctors'), 'danger');
           this.isLoading.set(false);
         }
       });
   }
 
-  selectSpeciality(speciality: Speciality): void {
-    this.selectedSpeciality.set(speciality);
-    this.loadReasons(speciality.id);
-    this.currentStep.set(2);
-  }
-
-  loadReasons(specialityId: number): void {
+  loadReasons(): void {
     this.isLoading.set(true);
-    this.specialityService.getReasonsBySpeciality(specialityId)
+    this.doctorService.getReasons()
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (reasons) => {
@@ -310,20 +264,17 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     if (reason.skip_doctor_selection || this.selectedDoctor()) {
       this.visitedDoctorStep = false;
       this.loadAvailableSlots(reason.id);
-      this.currentStep.set(4);
+      this.currentStep.set(3);
     } else {
       this.visitedDoctorStep = true;
-      this.loadDoctors();
-      this.currentStep.set(3);
+      this.loadDoctors(reason.id);
+      this.currentStep.set(2);
     }
   }
 
-  private loadDoctors(): void {
-    const speciality = this.selectedSpeciality();
-    if (!speciality) return;
-
+  private loadDoctors(reasonId: number): void {
     this.isLoading.set(true);
-    this.doctorService.getDoctorsBySpeciality(speciality.id)
+    this.doctorService.getDoctorsByReason(reasonId)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (doctors) => {
@@ -345,7 +296,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     const reason = this.selectedReason();
     if (reason) {
       this.loadAvailableSlots(reason.id);
-      this.currentStep.set(4);
+      this.currentStep.set(3);
     }
   }
 
@@ -430,13 +381,13 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       this.showAuthStep();
       return;
     }
-    this.currentStep.set(6);
+    this.currentStep.set(5);
   }
 
   /** Ask for a sign in, inside the wizard, on a fresh choice of form. */
   private showAuthStep(): void {
     this.authMode.set(null);
-    this.currentStep.set(5);
+    this.currentStep.set(4);
     this.authService.getConfig().subscribe({
       next: (config: any) => {
         if (!config) return;
@@ -456,7 +407,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   // Signed in without ever leaving the wizard: straight on to the recap.
   onAuthenticated(): void {
     this.authMode.set(null);
-    this.currentStep.set(6);
+    this.currentStep.set(5);
   }
 
   // Resetting a password does need another page, so the request is stashed and
@@ -470,7 +421,6 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
 
   private saveDraft(): void {
     const draft: BookingDraft = {
-      speciality: this.selectedSpeciality(),
       doctor: this.selectedDoctor(),
       reason: this.selectedReason(),
       slot: this.selectedSlot(),
@@ -494,7 +444,6 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
 
     try {
       const draft: BookingDraft = JSON.parse(raw);
-      this.selectedSpeciality.set(draft.speciality ?? null);
       this.selectedDoctor.set(draft.doctor ?? null);
       this.selectedReason.set(draft.reason ?? null);
       this.selectedSlot.set(draft.slot ?? null);
@@ -502,7 +451,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       this.comment = draft.comment ?? '';
       sessionStorage.removeItem(BOOKING_DRAFT_KEY);
       this.loadCustomFields();
-      this.currentStep.set(6);
+      this.currentStep.set(5);
       return true;
     } catch {
       try { sessionStorage.removeItem(BOOKING_DRAFT_KEY); } catch { }
@@ -519,40 +468,32 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     const step = this.currentStep();
     switch (step) {
       case 1:
-        this.navCtrl.back();
-        break;
-      case 2:
-        // Nothing to go back to inside the wizard when it started here or only one support category exists.
-        if (this.enteredOnDoctor || this.specialities().length <= 1) {
-          if (this.enteredOnDoctor) {
-            this.leaveToDoctor();
-          } else {
-            this.navCtrl.back();
-          }
+        if (this.enteredOnDoctor) {
+          this.leaveToDoctor();
         } else {
-          this.currentStep.set(1);
+          this.navCtrl.back();
         }
         break;
+      case 2:
+        this.currentStep.set(1);
+        break;
       case 3:
-        this.currentStep.set(2);
+        this.currentStep.set(this.visitedDoctorStep ? 2 : 1);
         break;
       case 4:
-        this.currentStep.set(this.visitedDoctorStep ? 3 : 2);
-        break;
-      case 5:
         // Inside a form: step back to the choice between signing in and up.
         if (this.authMode()) {
           this.clearAuthMode();
         } else {
-          this.currentStep.set(4);
+          this.currentStep.set(3);
         }
         break;
-      case 6: {
+      case 5: {
         const reason = this.selectedReason();
         if (reason && reason.assignment_method === 'appointment') {
-          this.currentStep.set(4);
+          this.currentStep.set(3);
         } else {
-          this.currentStep.set(2);
+          this.currentStep.set(1);
         }
         break;
       }
@@ -599,7 +540,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       sessionStorage.removeItem(BOOKING_DRAFT_KEY);
     } catch {
     }
-    this.navCtrl.navigateBack(this.authService.isAuthenticatedValue ? '/home' : '/map');
+    this.navCtrl.navigateBack(this.authService.isAuthenticatedValue ? '/home' : '/login');
   }
 
   async submitRequest(): Promise<void> {

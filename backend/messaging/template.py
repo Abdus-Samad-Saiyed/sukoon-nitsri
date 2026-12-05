@@ -25,24 +25,24 @@ DEFAULT_NOTIFICATION_MESSAGES = {
             "Your appointment will start in {{config.appointment_last_reminder}} minutes"
         ),
         "template_content": _(
-            """Your consultation appointment will start at {{ obj.appointment.scheduled_at|localtime|time }}"""
+            """Your counselling session will start at {{ obj.appointment.scheduled_at|localtime|time }}"""
         ),
         "template_content_html": _(
-            """<p>Your consultation appointment will start at <strong>{{ obj.appointment.scheduled_at|localtime|time }}</strong></p>"""
+            """<p>Your counselling session will start at <strong>{{ obj.appointment.scheduled_at|localtime|time }}</strong></p>"""
         ),
         "action": "join",
-        "action_label": _("Join the consultation"),
+        "action_label": _("Join the session"),
         "model": "consultations.Participant",
         "helper_text": "Last reminder when it's time to join appointment",
     },
     "invitation_to_appointment": {
-        "template_subject": _("Your consultation has been scheduled"),
+        "template_subject": _("Your counselling session has been scheduled"),
         "template_content": _(
-            """Your consultation has been scheduled for {{ obj.appointment.scheduled_at|localtime|date }} at {{ obj.appointment.scheduled_at|localtime|time }} ({{ obj.appointment.scheduled_at }})"""
+            """Your counselling session has been scheduled for {{ obj.appointment.scheduled_at|localtime|date }} at {{ obj.appointment.scheduled_at|localtime|time }} ({{ obj.appointment.scheduled_at }})"""
         ),
         "template_content_html": _(
-            """<p>Your consultation has been successfully scheduled.</p>"""
-            """<p>Appointment is scheduled for <strong>{{ obj.appointment.scheduled_at|localtime|date }}</strong> at <strong>{{ obj.appointment.scheduled_at|localtime|time }}</strong> ({{ obj.appointment.scheduled_at }})</p>"""
+            """<p>Your counselling session has been successfully scheduled.</p>"""
+            """<p>Session is scheduled for <strong>{{ obj.appointment.scheduled_at|localtime|date }}</strong> at <strong>{{ obj.appointment.scheduled_at|localtime|time }}</strong> ({{ obj.appointment.scheduled_at }})</p>"""
         ),
         "action": PRESENCE_ACTION,
         "action_label": _("Confirm your presence"),
@@ -86,17 +86,17 @@ DEFAULT_NOTIFICATION_MESSAGES = {
         "helper_text": "Message sent to the requesting practitioner when the patient confirms sharing their record",
     },
     "invitation_to_ongoing_appointment": {
-        "template_subject": _("A consultation is in progress - you are invited"),
+        "template_subject": _("A counselling session is in progress - you are invited"),
         "template_content": _(
-            """You have been invited to join a consultation that is currently in progress. """
+            """You have been invited to join a counselling session that is currently in progress. """
             """Join now to take part in the call."""
         ),
         "template_content_html": _(
-            """<p>You have been invited to join a consultation that is <strong>currently in progress</strong>.</p>"""
+            """<p>You have been invited to join a counselling session that is <strong>currently in progress</strong>.</p>"""
             """<p>Join now to take part in the call.</p>"""
         ),
         "action": "join",
-        "action_label": _("Join the consultation"),
+        "action_label": _("Join the session"),
         "model": "consultations.Participant",
         "helper_text": "Message sent to a participant invited while the call is already running",
     },
@@ -140,7 +140,7 @@ DEFAULT_NOTIFICATION_MESSAGES = {
         "helper_text": "Message sent to participant containing their authentication code",
     },
     "new_message_notification": {
-        "template_subject": _("New message in consultation"),
+        "template_subject": _("New message in session"),
         # Opens and closes on static text: a WhatsApp template body may neither
         # start nor end with a variable, and Meta validates every language
         # separately. The message itself is left out on purpose: email, SMS
@@ -148,13 +148,13 @@ DEFAULT_NOTIFICATION_MESSAGES = {
         # says that a message is waiting there.
         "template_content": _(
             "New message from {{ obj.created_by.name }} "
-            'in consultation "{{ obj.consultation.title }}". '
-            "Open the consultation to read it."
+            'in session "{{ obj.consultation.title }}". '
+            "Open the session to read it."
         ),
         "template_content_html": _(
             "<p>New message from {{ obj.created_by.name }} "
-            'in consultation "{{ obj.consultation.title }}".</p>'
-            "<p>Open the consultation to read it.</p>"
+            'in session "{{ obj.consultation.title }}".</p>'
+            "<p>Open the session to read it.</p>"
         ),
         "action": "message",
         "model": "consultations.Message",
@@ -198,18 +198,18 @@ DEFAULT_NOTIFICATION_MESSAGES = {
         "action_label": _("Reset your password"),
     },
     "consultation_assigned": {
-        "template_subject": _("A consultation has been assigned to you"),
+        "template_subject": _("A counselling session has been assigned to you"),
         "template_content": _(
-            'A consultation "{{ obj.title }}" has been assigned to you. You can now interact with it and view its details.'
+            'A counselling session "{{ obj.title }}" has been assigned to you. You can now interact with it and view its details.'
         ),
         "template_content_html": _(
-            '<p>A consultation <strong>"{{ obj.title }}"</strong> has been assigned to you.</p>'
+            '<p>A counselling session <strong>"{{ obj.title }}"</strong> has been assigned to you.</p>'
             "<p>You can now interact with it and view its details.</p>"
         ),
         "action": "consultation",
-        "action_label": _("View consultation"),
+        "action_label": _("View session"),
         "model": "consultations.Consultation",
-        "helper_text": "Notification sent to patient when a consultation is assigned to them",
+        "helper_text": "Notification sent to student when a session is assigned to them",
     },
     "encryption_passphrase": {
         "template_subject": _("Your encryption passphrase"),
@@ -217,14 +217,14 @@ DEFAULT_NOTIFICATION_MESSAGES = {
             "End-to-end encryption has been enabled for your account.\n"
             "Your personal passphrase is: {{ passphrase }}\n\n"
             "Keep it safe — you will need it the next time you log in to "
-            "decrypt your messages. Nobody at HCW can recover this passphrase "
+            "decrypt your messages. Nobody at Sukoon can recover this passphrase "
             "for you if you lose it."
         ),
         "template_content_html": _(
             "<p>End-to-end encryption has been enabled for your account.</p>"
             "<p>Your personal passphrase is: <strong>{{ passphrase }}</strong></p>"
             "<p>Keep it safe — you will need it the next time you log in to "
-            "decrypt your messages. Nobody at HCW can recover this passphrase "
+            "decrypt your messages. Nobody at Sukoon can recover this passphrase "
             "for you if you lose it.</p>"
         ),
         "model": "users.User",

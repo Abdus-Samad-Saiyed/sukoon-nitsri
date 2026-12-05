@@ -35,7 +35,7 @@
             {{ nextAppointment()!.scheduled_at | localDate:'fullDate' }} — {{ nextAppointment()!.scheduled_at | localDate:'shortTime' }}
           </span>
           @if (getNextAppointmentDoctorName()) {
-            <span class="next-appointment-doctor">{{ getNextAppointmentDoctorName() }}@if (getNextAppointmentDoctorSpeciality()) { <span class="next-appointment-speciality">· {{ getNextAppointmentDoctorSpeciality() }}</span>}</span>
+            <span class="next-appointment-doctor">{{ getNextAppointmentDoctorName() }}</span>
           }
         </div>
         @if (nextAppointment()!.type === 'online') {
@@ -102,12 +102,12 @@
               @if (request.consultation?.appointments?.length) {
                 <div class="cc-appointments">
                   @for (appt of request.consultation!.appointments!; track appt.id) {
-                    <app-appointment-info [appointment]="appt" [speciality]="getSpecialityName(request)"></app-appointment-info>
+                    <app-appointment-info [appointment]="appt"></app-appointment-info>
                   }
                 </div>
               } @else if (hasAppointment(request)) {
                 <div class="cc-appointments">
-                  <app-appointment-info [appointment]="request.appointment!" [speciality]="getSpecialityName(request)"></app-appointment-info>
+                  <app-appointment-info [appointment]="request.appointment!"></app-appointment-info>
                 </div>
               } @else {
                 <div class="cc-appointments">

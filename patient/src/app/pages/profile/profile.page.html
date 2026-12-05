@@ -89,43 +89,26 @@
             <small>{{ getFieldError('communication_method') }}</small>
           </ion-text>
         }
-        <!-- Associated through aria-labelledby on the control, not for/id: Ionic
-             generates its own id for the inner native input and offers no way to
-             set it, so a for attribute here would point at nothing. -->
-        <!-- eslint-disable-next-line @angular-eslint/template/label-has-associated-control -->
-        <label class="field-label" id="profile-field-3-label">{{ 'profile.preferredLanguage' | translate }}</label>
-        <ion-item lines="none" [class.has-error]="getFieldError('preferred_language')">
-          <ion-select
-          aria-labelledby="profile-field-3-label"
-          [(ngModel)]="editedUser.preferred_language" [placeholder]="'profile.selectLanguage' | translate">
-            @for (lang of availableLanguages(); track lang.code) {
-              <ion-select-option [value]="lang.code">{{ lang.nativeName }}</ion-select-option>
-            }
-          </ion-select>
-        </ion-item>
-        @if (getFieldError('preferred_language')) {
-          <ion-text color="danger" class="error-message">
-            <small>{{ getFieldError('preferred_language') }}</small>
-          </ion-text>
-        }
-        <!-- Associated through aria-labelledby on the control, not for/id: Ionic
-             generates its own id for the inner native input and offers no way to
-             set it, so a for attribute here would point at nothing. -->
-        <!-- eslint-disable-next-line @angular-eslint/template/label-has-associated-control -->
-        <label class="field-label" id="profile-field-4-label">{{ 'profile.timezone' | translate }}</label>
-        <ion-item lines="none" [class.has-error]="getFieldError('timezone')">
-          <ion-select
-          aria-labelledby="profile-field-4-label"
-          [(ngModel)]="editedUser.timezone" [placeholder]="'profile.selectTimezone' | translate" interface="action-sheet">
-            @for (tz of timezones; track tz) {
-              <ion-select-option [value]="tz">{{ tz }}</ion-select-option>
-            }
-          </ion-select>
-        </ion-item>
-        @if (getFieldError('timezone')) {
-          <ion-text color="danger" class="error-message">
-            <small>{{ getFieldError('timezone') }}</small>
-          </ion-text>
+        @if (availableLanguages().length > 1) {
+          <!-- Associated through aria-labelledby on the control, not for/id: Ionic
+               generates its own id for the inner native input and offers no way to
+               set it, so a for attribute here would point at nothing. -->
+          <!-- eslint-disable-next-line @angular-eslint/template/label-has-associated-control -->
+          <label class="field-label" id="profile-field-3-label">{{ 'profile.preferredLanguage' | translate }}</label>
+          <ion-item lines="none" [class.has-error]="getFieldError('preferred_language')">
+            <ion-select
+            aria-labelledby="profile-field-3-label"
+            [(ngModel)]="editedUser.preferred_language" [placeholder]="'profile.selectLanguage' | translate">
+              @for (lang of availableLanguages(); track lang.code) {
+                <ion-select-option [value]="lang.code">{{ lang.nativeName }}</ion-select-option>
+              }
+            </ion-select>
+          </ion-item>
+          @if (getFieldError('preferred_language')) {
+            <ion-text color="danger" class="error-message">
+              <small>{{ getFieldError('preferred_language') }}</small>
+            </ion-text>
+          }
         }
       </ion-list>
 

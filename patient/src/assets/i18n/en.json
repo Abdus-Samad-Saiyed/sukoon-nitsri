@@ -154,7 +154,7 @@
     "noInvitations": "You have not received any invitations",
     "noAppointment": "No appointment yet",
     "noFollowUp": "No associated follow-up",
-    "requestConsultation": "Book Counselling Session",
+    "requestConsultation": "Talk to a Counsellor",
     "awaitingAssignment": "Awaiting counsellor assignment",
     "accessConsultation": "Chat with counsellor",
     "unreadMessage": "unread message",
@@ -190,12 +190,12 @@
     "chooseTimeSlot": "Choose Time Slot",
     "selectDoctor": "Select Counsellor",
     "reviewAndSubmit": "Review & Submit",
-    "newRequest": "Book Counselling Session",
-    "chooseSpecialty": "Choose Support Area",
+    "newRequest": "Counselling Support",
+    "chooseSpecialty": "How Can We Support You?",
     "chooseSpecialtyDesc": "Select a counselling support area",
     "noSpecialties": "No support areas available",
-    "reasonForVisit": "Session Type",
-    "selectReasonDesc": "Select the type of counselling session you need",
+    "reasonForVisit": "How Would You Like to Connect?",
+    "selectReasonDesc": "Select the type of support session you prefer",
     "duration": "Duration: {{duration}} minutes",
     "scheduled": "Scheduled",
     "immediate": "Immediate",
@@ -597,7 +597,7 @@
     "searchLocationPlaceholder": "Where? City, postcode, address",
     "searchButton": "Search",
     "resultsTitle": "Results",
-    "typeDoctor": "Practitioner",
+    "typeDoctor": "Counsellor",
     "typeOrganisation": "Facility",
     "bookButton": "Book an appointment",
     "detailsButton": "Details",
@@ -620,7 +620,7 @@
     "knownSubtitle": "Recently connected instances",
     "emptyHint": "No instance is set up yet. Add one below.",
     "addTitle": "Add an instance",
-    "hostPlaceholder": "example.consult.hcw-at-home.com",
+    "hostPlaceholder": "sukoon.campus-nexus.online",
     "addButton": "Add and connect",
     "confirmRemoveTitle": "Remove instance?",
     "confirmRemoveMessage": "Remove {{host}} from your saved instances?"
@@ -641,7 +641,7 @@
       "expired": "The signature for this instance has expired.",
       "invalid-signature": "The signature for this instance is invalid.",
       "identity-probe-failed": "Could not reach this instance to verify its identity.",
-      "not-hcw-backend": "This server does not appear to be a HCW instance."
+      "not-hcw-backend": "This server does not appear to be a Sukoon instance."
     }
   },
   "practitioner": {

@@ -21,7 +21,6 @@ import { EncryptionService } from '../../core/services/encryption.service';
 import { TranslationService } from '../../core/services/translation.service';
 import { ActionHandlerService } from '../../core/services/action-handler.service';
 import { User } from '../../core/models/user.model';
-import { TIMEZONES } from '../../core/constants/timezone';
 
 @Component({
   selector: 'app-onboarding',
@@ -56,7 +55,6 @@ export class OnboardingPage implements OnInit, OnDestroy {
   saving = signal(false);
 
   availableLanguages = this.t.availableLanguages;
-  timezones: string[] = TIMEZONES;
   communicationMethods: string[] = [];
 
   private readonly onboardingMethods = ['sms', 'email'];
@@ -66,7 +64,7 @@ export class OnboardingPage implements OnInit, OnDestroy {
       ? this.onboardingMethods.filter(m =>
           this.communicationMethods.includes(m),
         )
-      : [...this.onboardingMethods];
+      : ['email'];
     // Never drop the method the account already uses — sign-up picked it from
     // the identifier the person typed. Leaving it out would show an empty
     // select they cannot put back, 'manual' included.
@@ -86,7 +84,7 @@ export class OnboardingPage implements OnInit, OnDestroy {
   preferredLanguage = '';
   communicationMethod = 'email';
   mobilePhoneNumber = '';
-  timezone = 'UTC';
+  timezone = 'Asia/Kolkata';
 
   requiresPassphrase = signal(false);
   encryptionPassphrase = '';
@@ -115,10 +113,7 @@ export class OnboardingPage implements OnInit, OnDestroy {
         user.preferred_language || this.t.currentLanguage();
       this.communicationMethod = user.communication_method || 'email';
       this.mobilePhoneNumber = user.mobile_phone_number || '';
-      this.timezone =
-        user.timezone && user.timezone !== 'UTC'
-          ? user.timezone
-          : Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      this.timezone = 'Asia/Kolkata';
       const config = await firstValueFrom(this.authService.getConfig());
       if (config?.communication_methods) {
         this.communicationMethods = config.communication_methods;
