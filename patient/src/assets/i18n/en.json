@@ -68,6 +68,7 @@
     "phoneNeedsCountryCode": "Add your country code, for example +33612345678",
     "showPassword": "Show password",
     "hidePassword": "Hide password",
+    "changeRole": "Change role",
     "identifierLabel": "Email or phone number",
     "passwordLabel": "Password",
     "verificationCodeLabel": "Verification code"

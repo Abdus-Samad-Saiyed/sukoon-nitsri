@@ -19,6 +19,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { TranslationService } from '../../core/services/translation.service';
 import { LanguageSelectorComponent } from '../../shared/components/language-selector/language-selector.component';
 import { AuthBrandingComponent } from '../../shared/components/auth-branding/auth-branding.component';
+import { RoleSwitchComponent } from '../../shared/components/role-switch/role-switch.component';
 
 @Component({
   selector: 'app-forgot-password',
@@ -36,7 +37,7 @@ import { AuthBrandingComponent } from '../../shared/components/auth-branding/aut
     IonText,
     IonSpinner,
     TranslatePipe,
-    LanguageSelectorComponent, AuthBrandingComponent]
+    LanguageSelectorComponent, AuthBrandingComponent, RoleSwitchComponent]
 })
 export class ForgotPasswordPage implements OnInit, OnDestroy {
   private t = inject(TranslationService);

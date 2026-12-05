@@ -11,6 +11,7 @@ import { ActionHandlerService } from "../../core/services/action-handler.service
 import { LanguageSelectorComponent } from "../../shared/components/language-selector/language-selector.component";
 import { AuthBrandingComponent } from '../../shared/components/auth-branding/auth-branding.component';
 import { AuthFormComponent } from '../../shared/components/auth-form/auth-form.component';
+import { RoleSwitchComponent } from '../../shared/components/role-switch/role-switch.component';
 
 @Component({
   selector: "app-register",
@@ -24,6 +25,7 @@ import { AuthFormComponent } from '../../shared/components/auth-form/auth-form.c
     LanguageSelectorComponent,
     AuthBrandingComponent,
     AuthFormComponent,
+    RoleSwitchComponent,
   ],
 })
 export class RegisterPage implements OnInit {

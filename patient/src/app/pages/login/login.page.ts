@@ -15,6 +15,7 @@ import { DeeplinkService } from "../../core/services/deeplink.service";
 import { LanguageSelectorComponent } from "../../shared/components/language-selector/language-selector.component";
 import { AuthBrandingComponent } from '../../shared/components/auth-branding/auth-branding.component';
 import { AuthFormComponent } from '../../shared/components/auth-form/auth-form.component';
+import { RoleSwitchComponent } from '../../shared/components/role-switch/role-switch.component';
 
 @Component({
   selector: "app-login",
@@ -28,6 +29,7 @@ import { AuthFormComponent } from '../../shared/components/auth-form/auth-form.c
     LanguageSelectorComponent,
     AuthBrandingComponent,
     AuthFormComponent,
+    RoleSwitchComponent,
   ],
 })
 export class LoginPage implements OnInit {

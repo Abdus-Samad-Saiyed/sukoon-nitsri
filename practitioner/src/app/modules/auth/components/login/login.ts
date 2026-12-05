@@ -25,6 +25,7 @@ import { Auth } from '../../../../core/services/auth';
 import { ErrorMessage } from '../../../../shared/components/error-message/error-message';
 import { LanguageSelector } from '../../../../shared/components/language-selector/language-selector';
 import { AuthBranding } from '../../../../shared/components/auth-branding/auth-branding';
+import { RoleSwitch } from '../../../../shared/components/role-switch/role-switch';
 import { UserService } from '../../../../core/services/user.service';
 import { ThemeService } from '../../../../core/services/theme.service';
 
@@ -45,6 +46,7 @@ interface LoginForm {
     ReactiveFormsModule,
     LanguageSelector,
     AuthBranding,
+    RoleSwitch,
   ],
   templateUrl: './login.html',
   styleUrl: './login.scss',

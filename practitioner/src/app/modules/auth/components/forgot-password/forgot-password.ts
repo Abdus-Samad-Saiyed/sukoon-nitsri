@@ -23,6 +23,7 @@ import { ValidationService } from '../../../../core/services/validation.service'
 import { TranslationService } from '../../../../core/services/translation.service';
 import { LanguageSelector } from '../../../../shared/components/language-selector/language-selector';
 import { AuthBranding } from '../../../../shared/components/auth-branding/auth-branding';
+import { RoleSwitch } from '../../../../shared/components/role-switch/role-switch';
 
 interface ForgotPasswordForm {
   email: FormControl<string>;
@@ -30,7 +31,7 @@ interface ForgotPasswordForm {
 
 @Component({
   selector: 'app-forgot-password',
-  imports: [Button, Input, Typography, RouterLink, ReactiveFormsModule, TranslatePipe, LanguageSelector, AuthBranding],
+  imports: [Button, Input, Typography, RouterLink, ReactiveFormsModule, TranslatePipe, LanguageSelector, AuthBranding, RoleSwitch],
   templateUrl: './forgot-password.html',
   styleUrl: './forgot-password.scss',
 })
