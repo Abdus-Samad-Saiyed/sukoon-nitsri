@@ -12,7 +12,7 @@ import { MaintenanceService } from '../../../core/services/maintenance.service';
     @if (maintenanceService.isMaintenance$ | async) {
       <div class="maintenance-overlay" role="alert" aria-live="assertive">
         <div class="maintenance-box">
-          <img src="assets/images/logo-color.svg" alt="HCW@Home" class="maintenance-logo" />
+          <img src="assets/images/logo-color.svg" alt="Sukoon @ NITSRI" class="maintenance-logo" />
           <h1>{{ 'maintenance.title' | translate }}</h1>
           <p>
             {{ (maintenanceService.message$ | async) || ('maintenance.defaultMessage' | translate) }}

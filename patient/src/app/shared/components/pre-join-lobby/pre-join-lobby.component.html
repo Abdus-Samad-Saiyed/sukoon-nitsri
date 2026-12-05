@@ -122,6 +122,16 @@
       <ion-button expand="block" class="join-button" (click)="onJoin()">
         {{ 'preJoinLobby.joinNow' | translate }}
       </ion-button>
+      <ion-button
+        expand="block"
+        fill="outline"
+        color="light"
+        class="audio-only-button"
+        [disabled]="permissionDenied()"
+        (click)="onJoinAudioOnly()">
+        <ion-icon name="mic" slot="start" aria-hidden="true"></ion-icon>
+        {{ 'preJoinLobby.joinAudioOnly' | translate }}
+      </ion-button>
     </div>
   }
 </div>

@@ -12,7 +12,7 @@ import { TranslationService } from '../services/translation.service';
     @if (maintenanceService.isMaintenance$ | async) {
       <div class="maintenance-overlay" role="alert" aria-live="assertive">
         <div class="maintenance-box">
-          <img src="svg/logo.svg" alt="HCW@Home" class="maintenance-logo" />
+          <img src="svg/logo.svg" alt="Sukoon @ NITSRI" class="maintenance-logo" />
           <h1>{{ translationService.instant('maintenance.title') }}</h1>
           <p>
             {{ (maintenanceService.message$ | async) || translationService.instant('maintenance.defaultMessage') }}

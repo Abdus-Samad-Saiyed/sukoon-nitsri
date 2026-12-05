@@ -192,6 +192,15 @@
   flex-shrink: 0;
 }
 
+.audio-only-button {
+  margin-top: 4px;
+  --border-radius: 12px;
+  font-weight: 500;
+  font-size: 15px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
 /* Short viewports — e.g. a phone in landscape, or Safari with the URL bar at the
  * bottom eating ~100px. Tighten spacing and cap the video preview so the card
  * fits without scrolling in the common case; the parent still scrolls if not. */

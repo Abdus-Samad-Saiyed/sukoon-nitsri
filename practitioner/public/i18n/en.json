@@ -584,6 +584,7 @@
     "speaker": "Speaker",
     "selectSpeaker": "Select speaker",
     "joinNow": "Join Now",
+    "joinAudioOnly": "Join Audio-Only",
     "cameraOff": "Camera off",
     "permissionDenied": "Camera/microphone access was denied. Please allow access in your browser settings.",
     "failedAccessDevices": "Failed to access media devices."

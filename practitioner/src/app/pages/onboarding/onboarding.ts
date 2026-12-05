@@ -64,7 +64,7 @@ export class OnboardingPage implements OnInit, OnDestroy {
   saving = signal(false);
 
   siteLogoWhite: string | null = null;
-  branding = 'HCW@Home';
+  branding = 'Sukoon @ NITSRI';
 
   requiresPassphrase = signal(false);
   newPassphraseForUser = signal<string | null>(null);

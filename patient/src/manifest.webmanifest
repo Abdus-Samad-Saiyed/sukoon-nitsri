@@ -1,6 +1,6 @@
 {
-  "name": "HCW@Home",
-  "short_name": "HCW@Home",
+  "name": "Sukoon @ NITSRI — Patient",
+  "short_name": "Sukoon Patient",
   "start_url": "/patient/",
   "display": "standalone",
   "background_color": "#ffffff",

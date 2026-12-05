@@ -54,7 +54,7 @@ class LoginSelectorView(View):
         context.update({
             "social_apps": social_apps,
             "next": "/admin/",
-            "site_title": _("HCW@Home Admin"),
+            "site_title": _("Sukoon @ NITSRI Admin"),
             "title": _("Sign in"),
             "disable_password_login": config.disable_password_login,
         })

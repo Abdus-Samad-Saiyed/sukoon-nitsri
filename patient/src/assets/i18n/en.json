@@ -371,7 +371,8 @@
     "selectCamera": "Select camera",
     "selectMicrophone": "Select microphone",
     "selectSpeaker": "Select speaker",
-    "joinNow": "Join Now"
+    "joinNow": "Join Now",
+    "joinAudioOnly": "Join Audio-Only"
   },
   "incomingCall": {
     "isCalling": "is calling...",

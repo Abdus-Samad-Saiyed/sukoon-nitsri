@@ -595,8 +595,8 @@ UNFOLD = {
     "SHOW_LANGUAGES": True,
     # Unfold dropped its django-modeltranslation tab styling in 0.104
     "STYLES": [lambda request: static("css/modeltranslation-tabs.css")],
-    "SITE_TITLE": _("HCW@Home Admin"),
-    "SITE_HEADER": _("HCW@Home Administration"),
+    "SITE_TITLE": _("Sukoon @ NITSRI Admin"),
+    "SITE_HEADER": _("Sukoon @ NITSRI Administration"),
     "SITE_URL": "/",
     "DASHBOARD_CALLBACK": "core.views.dashboard_callback",
     "SITE_ICON": {

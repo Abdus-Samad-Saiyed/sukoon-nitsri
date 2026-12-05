@@ -121,6 +121,14 @@
             [fullWidth]="true"
             (buttonClick)="onJoin()">
           </app-button>
+          <button
+            type="button"
+            class="audio-only-btn"
+            [disabled]="permissionDenied()"
+            (click)="onJoinAudioOnly()">
+            <app-svg src="microphone" [svgStyle]="{'width.px': 18, 'height.px': 18}"></app-svg>
+            <span>{{ 'preJoinLobby.joinAudioOnly' | translate }}</span>
+          </button>
         </div>
       </div>
     </div>

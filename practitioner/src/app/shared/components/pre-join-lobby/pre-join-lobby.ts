@@ -288,6 +288,17 @@ export class PreJoinLobby implements OnInit, OnDestroy {
     });
   }
 
+  onJoinAudioOnly(): void {
+    this.join.emit({
+      cameraEnabled: false,
+      microphoneEnabled: true,
+      backgroundBlurEnabled: false,
+      cameraDeviceId: null,
+      microphoneDeviceId: this.selectedMicrophoneId,
+      speakerDeviceId: this.selectedSpeakerId,
+    });
+  }
+
   getAudioBars(): boolean[] {
     const level = this.audioLevel();
     return [
