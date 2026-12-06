@@ -694,20 +694,16 @@ class AppointmentViewSet(FhirViewSetMixin, viewsets.ModelViewSet):
         user = self.request.user
 
         if self.action in self.ROSTER_ACTIONS:
-            # The roster branch does not go through accessible_by, so it also
-            # covers the temporary consultation of an ad-hoc call, which that
-            # manager filters out. IsPractitioner already turns patients and
-            # guests away, so a roster row reaching here is a practitioner's.
             return Appointment.objects.filter(
                 Q(created_by=user)
-                | Q(consultation__in=Consultation.objects.accessible_by(user))
+                | Q(consultation__in=Consultation.objects.accessible_by(user, include_temporary=True))
                 | Q(participant__user=user, participant__is_active=True)
             ).distinct()
 
         if self.action in self.WRITE_ACTIONS:
             return Appointment.objects.filter(
                 Q(created_by=user)
-                | Q(consultation__in=Consultation.objects.accessible_by(user))
+                | Q(consultation__in=Consultation.objects.accessible_by(user, include_temporary=True))
             ).distinct()
 
         # For all other actions (list, retrieve, join, leave, start_recording,
@@ -720,7 +716,7 @@ class AppointmentViewSet(FhirViewSetMixin, viewsets.ModelViewSet):
         return Appointment.objects.filter(
             Q(participant__user=user, participant__is_active=True)
             | Q(created_by=user)
-            | Q(consultation__in=Consultation.objects.accessible_by(user))
+            | Q(consultation__in=Consultation.objects.accessible_by(user, include_temporary=True))
             | Q(created_by_id__in=visible_ids)
             | Q(participant__user_id__in=visible_ids, participant__is_active=True)
         ).distinct()
