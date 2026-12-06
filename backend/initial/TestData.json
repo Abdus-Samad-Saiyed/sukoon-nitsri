@@ -209,10 +209,10 @@
     "pk": 1,
     "fields": {
       "speciality": null,
-      "name": "1-on-1 Counselling Session",
+      "name": "Call session",
       "queue_assignee": null,
       "user_assignee": null,
-      "duration": 45,
+      "duration": 30,
       "is_active": true,
       "skip_doctor_selection": false,
       "assignment_method": "appointment",
@@ -224,42 +224,12 @@
     "pk": 2,
     "fields": {
       "speciality": null,
-      "name": "Academic & Exam Stress Support",
-      "queue_assignee": null,
-      "user_assignee": null,
-      "duration": 30,
-      "is_active": true,
-      "skip_doctor_selection": false,
-      "assignment_method": "appointment",
-      "created_at": "2026-01-01T00:00:00Z"
-    }
-  },
-  {
-    "model": "consultations.reason",
-    "pk": 3,
-    "fields": {
-      "speciality": null,
-      "name": "Quick Check-in / Follow-up",
-      "queue_assignee": null,
-      "user_assignee": null,
-      "duration": 20,
-      "is_active": true,
-      "skip_doctor_selection": true,
-      "assignment_method": "appointment",
-      "created_at": "2026-01-01T00:00:00Z"
-    }
-  },
-  {
-    "model": "consultations.reason",
-    "pk": 4,
-    "fields": {
-      "speciality": null,
-      "name": "Immediate Support Chat",
+      "name": "Chat session",
       "queue_assignee": 1,
       "user_assignee": null,
       "duration": 30,
       "is_active": true,
-      "skip_doctor_selection": false,
+      "skip_doctor_selection": true,
       "assignment_method": "queue",
       "created_at": "2026-01-01T00:00:00Z"
     }

@@ -123,6 +123,16 @@ export class ConsultationService {
     );
   }
 
+  startConsultationCall(consultationId: number): Observable<{
+    appointment_id: number;
+    consultation_id: number;
+  }> {
+    return this.api.post<{
+      appointment_id: number;
+      consultation_id: number;
+    }>(`/user/consultations/${consultationId}/call/`, {});
+  }
+
   respondToCall(consultationId: number, accepted: boolean): Observable<{ detail: string }> {
     return this.api.post<{ detail: string }>(
       `/user/consultations/${consultationId}/call_response/`,

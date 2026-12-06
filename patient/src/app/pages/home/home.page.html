@@ -161,6 +161,24 @@
                   (toggle)="viewConsultationFromRequest(request)">
                   @if (isConsultationExpanded(request.consultation!.id)) {
                     <div class="inline-chat">
+                      <div class="inline-chat-actions">
+                        <button
+                          type="button"
+                          class="inline-call-btn"
+                          [disabled]="startingCallId() === request.consultation!.id"
+                          (click)="startConsultationCall(request.consultation!, $event)">
+                          <ion-icon name="videocam-outline" aria-hidden="true"></ion-icon>
+                          <span>
+                            @if (startingCallId() === request.consultation!.id) {
+                              Connecting call...
+                            } @else if (currentUser()?.temporary) {
+                              Start Call (Camera off)
+                            } @else {
+                              Start Video / Voice Call
+                            }
+                          </span>
+                        </button>
+                      </div>
                       <app-message-list
                         [messages]="chatMessages()"
                         [showHeader]="false"
@@ -216,6 +234,24 @@
                 (toggle)="viewConsultationDetails(consultation)">
                 @if (isConsultationExpanded(consultation.id)) {
                   <div class="inline-chat">
+                    <div class="inline-chat-actions">
+                      <button
+                        type="button"
+                        class="inline-call-btn"
+                        [disabled]="startingCallId() === consultation.id"
+                        (click)="startConsultationCall(consultation, $event)">
+                        <ion-icon name="videocam-outline" aria-hidden="true"></ion-icon>
+                        <span>
+                          @if (startingCallId() === consultation.id) {
+                            Connecting call...
+                          } @else if (currentUser()?.temporary) {
+                            Start Call (Camera off)
+                          } @else {
+                            Start Video / Voice Call
+                          }
+                        </span>
+                      </button>
+                    </div>
                     <app-message-list
                       [messages]="chatMessages()"
                       [showHeader]="false"

@@ -96,6 +96,7 @@ export interface TokenAuthResponse {
 }
 
 export interface AnonymousSessionRequest {
+  mode?: 'chat' | 'call';
   nickname?: string;
   reason_id?: number;
   expected_at?: string;

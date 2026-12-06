@@ -4,6 +4,7 @@ import logging
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from core.channel_groups import broadcast_group, user_group
 from core.consumers import TenantConsumerMixin
+from django.conf import settings
 
 from .services import async_user_online_service
 
@@ -39,20 +40,26 @@ class UserOnlineStatusMixin(TenantConsumerMixin, AsyncJsonWebsocketConsumer):
             await async_user_online_service.set_user_online(
                 self.user_id, self.schema_name
             )
-            logger.info(f"User {self.user_id} connected")
+            if settings.DEBUG:
+                logger.debug(f"User {self.user_id} connected")
             await self.accept()
             self._heartbeat_task = asyncio.create_task(self._heartbeat_loop())
             await self._on_status_changed(True)
         except Exception as e:
-            logger.error(f"Error tracking user {self.user_id} connection: {e}")
+            logger.error(
+                f"Error tracking user {self.user_id} connection: {e}"
+                if settings.DEBUG
+                else f"Error tracking user WebSocket connection: {type(e).__name__}"
+            )
             await self.close(code=4000)
 
     async def disconnect(self, close_code):
         """Handle WebSocket disconnection."""
-        logger.info(
-            f"UserOnlineStatusMixin.disconnect called for user {self.user_id} "
-            f"(close_code={close_code})"
-        )
+        if settings.DEBUG:
+            logger.debug(
+                f"UserOnlineStatusMixin.disconnect called for user {self.user_id} "
+                f"(close_code={close_code})"
+            )
         if self._heartbeat_task:
             self._heartbeat_task.cancel()
             self._heartbeat_task = None
@@ -73,7 +80,11 @@ class UserOnlineStatusMixin(TenantConsumerMixin, AsyncJsonWebsocketConsumer):
                     },
                 )
             except Exception as e:
-                logger.error(f"Error sending alive_check for user {self.user_id}: {e}")
+                logger.error(
+                    f"Error sending alive_check for user {self.user_id}: {e}"
+                    if settings.DEBUG
+                    else f"Error sending alive_check: {type(e).__name__}"
+                )
 
             # After 1s, check if another consumer restored the cache.
             # If not, broadcast offline.
@@ -104,9 +115,10 @@ class UserOnlineStatusMixin(TenantConsumerMixin, AsyncJsonWebsocketConsumer):
                         self.user_id, self.schema_name
                     )
                 except asyncio.TimeoutError:
-                    logger.warning(
-                        f"User {self.user_id} heartbeat timeout"
-                    )
+                    if settings.DEBUG:
+                        logger.debug(
+                            f"User {self.user_id} heartbeat timeout"
+                        )
                     await self.close(code=4002)
                     break
         except asyncio.CancelledError:
@@ -118,7 +130,8 @@ class UserOnlineStatusMixin(TenantConsumerMixin, AsyncJsonWebsocketConsumer):
         await asyncio.sleep(1)
         is_online = await async_user_online_service.is_user_online(user_id, schema_name)
         if not is_online:
-            logger.info(f"User {user_id} confirmed offline after delay")
+            if settings.DEBUG:
+                logger.debug(f"User {user_id} confirmed offline after delay")
             try:
                 await channel_layer.group_send(
                     broadcast_group(schema_name),
@@ -129,13 +142,18 @@ class UserOnlineStatusMixin(TenantConsumerMixin, AsyncJsonWebsocketConsumer):
                     },
                 )
             except Exception as e:
-                logger.error(f"Failed to broadcast offline for user {user_id}: {e}")
+                logger.error(
+                    f"Failed to broadcast offline for user {user_id}: {e}"
+                    if settings.DEBUG
+                    else f"Failed to broadcast offline status: {type(e).__name__}"
+                )
 
     async def _on_status_changed(self, is_online):
         """Notify all connected clients about online status changes."""
-        logger.info(
-            f"Broadcasting status change: user {self.user_id} is_online={is_online}"
-        )
+        if settings.DEBUG:
+            logger.debug(
+                f"Broadcasting status change: user {self.user_id} is_online={is_online}"
+            )
         try:
             await self.channel_layer.group_send(
                 broadcast_group(self.schema_name),
@@ -148,7 +166,11 @@ class UserOnlineStatusMixin(TenantConsumerMixin, AsyncJsonWebsocketConsumer):
                 },
             )
         except Exception as e:
-            logger.error(f"Failed to broadcast status for user {self.user_id}: {e}")
+            logger.error(
+                f"Failed to broadcast status for user {self.user_id}: {e}"
+                if settings.DEBUG
+                else f"Failed to broadcast status: {type(e).__name__}"
+            )
 
 
 class WebsocketConsumer(UserOnlineStatusMixin, AsyncJsonWebsocketConsumer):
@@ -342,10 +364,11 @@ class WebsocketConsumer(UserOnlineStatusMixin, AsyncJsonWebsocketConsumer):
         await self.send_json(response)
 
     async def user(self, event):
-        logger.info(
-            f"Sending user event to channel {self.channel_name}: "
-            f"user_id={event['user_id']} is_online={event['data'].get('is_online')}"
-        )
+        if settings.DEBUG:
+            logger.debug(
+                f"Sending user event to channel {self.channel_name}: "
+                f"user_id={event['user_id']} is_online={event['data'].get('is_online')}"
+            )
         await self.send_json(
             {
                 "event": "user",

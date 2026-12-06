@@ -617,6 +617,37 @@
     overflow: hidden;
     animation: chatExpand 0.3s ease-out;
 
+    .inline-chat-actions {
+      display: flex;
+      justify-content: flex-end;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--app-border-subtle);
+      background: #f8fafc;
+    }
+
+    .inline-call-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border: 1px solid #0e7490;
+      border-radius: 999px;
+      background: #ecfeff;
+      color: #0e7490;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+
+      &:hover:not(:disabled) {
+        background: #cffafe;
+      }
+
+      &:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+    }
+
     app-message-list {
       display: block;
       height: 400px;

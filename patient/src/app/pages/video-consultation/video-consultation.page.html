@@ -4,7 +4,7 @@
   <h1 class="sr-only">{{ 'videoConsultation.title' | translate }}</h1>
   <div class="video-container">
     @if (phase() === 'lobby') {
-      <app-pre-join-lobby (join)="onJoinFromLobby($event)" (close)="onLobbyClose()"></app-pre-join-lobby>
+      <app-pre-join-lobby [isAnonymous]="isAnonymousUser()" (join)="onJoinFromLobby($event)" (close)="onLobbyClose()"></app-pre-join-lobby>
     }
 
     @if (phase() === 'connecting') {

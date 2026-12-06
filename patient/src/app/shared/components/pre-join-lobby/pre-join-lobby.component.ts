@@ -2,6 +2,7 @@ import {
   Component,
   OnInit,
   OnDestroy,
+  Input,
   Output,
   EventEmitter,
   ViewChild,
@@ -13,6 +14,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
+  AlertController,
   IonButton,
   IonIcon,
   IonText,
@@ -26,6 +28,7 @@ import { takeUntil } from 'rxjs/operators';
 
 import { MediaDeviceService } from '../../../core/services/media-device.service';
 import { TranslationService } from '../../../core/services/translation.service';
+import { confirmAnonymousCamera } from '../../../core/utils/anonymous-camera';
 import { IMediaDevices, IPreJoinSettings } from '../../../core/models/media-device.model';
 
 interface DeviceOption {
@@ -52,6 +55,25 @@ interface DeviceOption {
 })
 export class PreJoinLobbyComponent implements OnInit, OnDestroy {
   private t = inject(TranslationService);
+  private alertCtrl = inject(AlertController);
+
+  private _isAnonymous = false;
+  @Input()
+  set isAnonymous(value: boolean) {
+    const next = !!value;
+    this._isAnonymous = next;
+    this.anonymousMode.set(next);
+    if (next && this.cameraEnabled()) {
+      this.cameraEnabled.set(false);
+      this.mediaDeviceService.stopVideoPreview();
+      this.cdr.markForCheck();
+    }
+  }
+  get isAnonymous(): boolean {
+    return this._isAnonymous;
+  }
+
+  anonymousMode = signal(false);
 
   @Output() join = new EventEmitter<IPreJoinSettings>();
   // Renaming this output would change the component's public API; unrelated to a11y work.
@@ -116,12 +138,17 @@ export class PreJoinLobbyComponent implements OnInit, OnDestroy {
     this.isLoading.set(true);
     let cameraStarted = false;
     try {
-      // Try video preview separately - camera may not be available
-      try {
-        await this.mediaDeviceService.startVideoPreview();
-        cameraStarted = true;
-      } catch {
+      if (this.isAnonymous) {
+        // Keep anonymous callers' camera off by default until they confirm turning it on
         this.cameraEnabled.set(false);
+      } else {
+        // Try video preview separately - camera may not be available
+        try {
+          await this.mediaDeviceService.startVideoPreview();
+          cameraStarted = true;
+        } catch {
+          this.cameraEnabled.set(false);
+        }
       }
 
       // Try audio monitor separately
@@ -202,11 +229,24 @@ export class PreJoinLobbyComponent implements OnInit, OnDestroy {
 
   async toggleCamera(): Promise<void> {
     const newState = !this.cameraEnabled();
+    if (newState && this.isAnonymous) {
+      const confirmed = await confirmAnonymousCamera(this.alertCtrl);
+      if (!confirmed) {
+        return;
+      }
+    }
     this.cameraEnabled.set(newState);
     if (newState) {
       try {
         await this.mediaDeviceService.startVideoPreview(this.selectedCameraId || undefined);
         this.attachVideoPreview();
+        try {
+          this.backgroundBlurSupported.set(
+            await this.mediaDeviceService.supportsBackgroundBlur(),
+          );
+        } catch {
+          this.backgroundBlurSupported.set(false);
+        }
       } catch {
         this.cameraEnabled.set(false);
       }

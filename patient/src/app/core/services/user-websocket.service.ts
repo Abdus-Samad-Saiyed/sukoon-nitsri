@@ -248,9 +248,13 @@ export class UserWebSocketService implements OnDestroy {
 
     this.wsService.on('appointment').subscribe((raw) => {
       const event = raw as AppointmentJoinedEvent | AppointmentChangedEvent;
-      console.log('[UserWS] Appointment event received:', event);
+      if (!environment.production) {
+        console.log('[UserWS] Appointment event received:', event);
+      }
       if (event.state === 'participant_joined') {
-        console.log('[UserWS] participant_joined - showing incoming call');
+        if (!environment.production) {
+          console.log('[UserWS] participant_joined - showing incoming call');
+        }
         this.appointmentJoinedSubject.next(event as AppointmentJoinedEvent);
       } else {
         this.appointmentChangedSubject.next(event as AppointmentChangedEvent);
@@ -259,7 +263,9 @@ export class UserWebSocketService implements OnDestroy {
 
     this.wsService.on('consultation').subscribe((raw) => {
       const event = raw as ConsultationChangedEvent;
-      console.log('[UserWS] Consultation event received:', event);
+      if (!environment.production) {
+        console.log('[UserWS] Consultation event received:', event);
+      }
       this.consultationChangedSubject.next(event);
     });
 

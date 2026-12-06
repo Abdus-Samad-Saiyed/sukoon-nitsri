@@ -1,5 +1,6 @@
 import { Injectable, OnDestroy } from '@angular/core';
 import { BehaviorSubject, Observable, Subject, filter } from 'rxjs';
+import { environment } from '../../../environments/environment';
 import {
   WebSocketState,
   UserOutgoingMessage,
@@ -38,7 +39,9 @@ export class WebSocketService implements OnDestroy {
     this.stateSubject.next(WebSocketState.CONNECTING);
 
     try {
-      console.log('Creating new WebSocket connection...');
+      if (!environment.production) {
+        console.log('Creating new WebSocket connection...');
+      }
       this.ws = new WebSocket(config.url);
       this.setupEventHandlers();
     } catch (error) {
@@ -142,7 +145,9 @@ export class WebSocketService implements OnDestroy {
         }
 
 
-        console.log('[WS] Received message:', message);
+        if (!environment.production) {
+          console.log('[WS] Received message:', message);
+        }
         this.messageSubject.next(message as UserIncomingEvent);
       } catch (error) {
         console.error('Error parsing WebSocket message:', error);

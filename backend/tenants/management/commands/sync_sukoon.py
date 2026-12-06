@@ -10,6 +10,7 @@ import os
 from constance import config
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
+from django.db.models import ProtectedError
 from django_tenants.utils import schema_context
 
 from consultations.models import (
@@ -122,31 +123,17 @@ LEGACY_MEDICAL_JOB_TITLES = {
 
 SUKOON_DEFAULT_REASONS = [
     {
-        "name": "1-on-1 Counselling Session",
-        "duration": 45,
-        "assignment_method": "appointment",
-        "skip_doctor_selection": False,
-        "uses_queue": False,
-    },
-    {
-        "name": "Academic & Exam Stress Support",
+        "name": "Call session",
         "duration": 30,
         "assignment_method": "appointment",
         "skip_doctor_selection": False,
         "uses_queue": False,
     },
     {
-        "name": "Quick Check-in / Follow-up",
-        "duration": 20,
-        "assignment_method": "appointment",
-        "skip_doctor_selection": True,
-        "uses_queue": False,
-    },
-    {
-        "name": "Immediate Support Chat",
+        "name": "Chat session",
         "duration": 30,
         "assignment_method": "queue",
-        "skip_doctor_selection": False,
+        "skip_doctor_selection": True,
         "uses_queue": True,
     },
 ]
@@ -347,32 +334,36 @@ class Command(BaseCommand):
         for old_title, new_title in LEGACY_APPOINTMENT_TITLES.items():
             Appointment.objects.filter(title=old_title).update(title=new_title)
 
-        # Seed default Sukoon session types if no active reasons remain, and ensure an
-        # immediate queue-based support option exists for urgent/anonymous support.
-        if not Reason.objects.filter(is_active=True).exists():
-            for item in SUKOON_DEFAULT_REASONS:
-                Reason.objects.create(
-                    name=item["name"],
-                    duration=item["duration"],
-                    assignment_method=item["assignment_method"],
-                    skip_doctor_selection=item["skip_doctor_selection"],
-                    queue_assignee=team_queue if item["uses_queue"] else None,
-                    speciality=None,
-                    is_active=True,
-                )
-            self.stdout.write(self.style.SUCCESS("Seeded default Sukoon counselling session types."))
-        elif not Reason.objects.filter(is_active=True, assignment_method="queue").exists():
-            immediate = SUKOON_DEFAULT_REASONS[-1]
-            Reason.objects.create(
-                name=immediate["name"],
-                duration=immediate["duration"],
-                assignment_method=immediate["assignment_method"],
-                skip_doctor_selection=immediate["skip_doctor_selection"],
-                queue_assignee=team_queue,
-                speciality=None,
-                is_active=True,
+        # Ensure only the two simple session types ("Call session", "Chat session") are active.
+        canonical_names = [item["name"] for item in SUKOON_DEFAULT_REASONS]
+        for item in SUKOON_DEFAULT_REASONS:
+            Reason.objects.update_or_create(
+                name=item["name"],
+                defaults={
+                    "duration": item["duration"],
+                    "assignment_method": item["assignment_method"],
+                    "skip_doctor_selection": item["skip_doctor_selection"],
+                    "queue_assignee": team_queue if item["uses_queue"] else None,
+                    "speciality": None,
+                    "is_active": True,
+                },
             )
-            self.stdout.write(self.style.SUCCESS("Added Immediate Support Chat queue reason."))
+
+        deactivated_reasons = 0
+        removed_extra_reasons = 0
+        for extra_reason in Reason.objects.exclude(name__in=canonical_names):
+            try:
+                extra_reason.delete()
+                removed_extra_reasons += 1
+            except ProtectedError:
+                if extra_reason.is_active:
+                    extra_reason.is_active = False
+                    extra_reason.save(update_fields=["is_active"])
+                    deactivated_reasons += 1
+        if removed_extra_reasons or deactivated_reasons:
+            self.stdout.write(
+                f"Simplified reasons: removed {removed_extra_reasons}, deactivated {deactivated_reasons}."
+            )
 
         # Ensure at least baseline weekday slots exist if none are configured yet
         if not BookingSlot.objects.exists():

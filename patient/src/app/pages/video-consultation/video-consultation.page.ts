@@ -1,6 +1,7 @@
 import { Component, OnInit, OnDestroy, ViewChild, ElementRef, ChangeDetectorRef, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
+import { environment } from '../../../environments/environment';
 import {
   IonContent,
   IonButton,
@@ -34,6 +35,7 @@ import { MessageListComponent, Message, SendMessageData, EditMessageData, Delete
 import { PreJoinLobbyComponent } from '../../shared/components/pre-join-lobby/pre-join-lobby.component';
 import { MediaTrackDirective } from '../../shared/directives/media-track.directive';
 import { IPreJoinSettings } from '../../core/models/media-device.model';
+import { confirmAnonymousCamera } from '../../core/utils/anonymous-camera';
 
 @Component({
   selector: 'app-video-consultation',
@@ -98,6 +100,7 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
   private durationTimer: Subscription | null = null;
 
   private currentUser = signal<User | null>(null);
+  isAnonymousUser = signal<boolean>(!!this.authService.currentUserValue?.temporary);
   private currentPage = 1;
   private consultationPrivateKey: CryptoKey | null = null;
   private consultationPublicKeyPem: string | null = null;
@@ -153,8 +156,10 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
       .pipe(takeUntil(this.destroy$))
       .subscribe(user => {
         if (user) {
+          this.isAnonymousUser.set(!!user.temporary);
           this.currentUser.set(user as User);
         } else {
+          this.isAnonymousUser.set(false);
           this.authService.getCurrentUser().subscribe();
         }
       });
@@ -272,7 +277,9 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
 
   private handleBeforeUnload = (event: BeforeUnloadEvent): string | undefined => {
     if (this.phase() === 'in-call') {
-      console.log('[VideoConsultationPage] beforeunload - User is in call, showing confirmation dialog');
+      if (!environment.production) {
+        console.log('[VideoConsultationPage] beforeunload - User is in call, showing confirmation dialog');
+      }
       // Prevent the page from closing without confirmation
       event.preventDefault();
       // Modern browsers ignore custom messages, but we still need to return a value
@@ -282,7 +289,9 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
   };
 
   ngOnDestroy(): void {
-    console.log('[VideoConsultationPage] ngOnDestroy called - cleaning up and disconnecting');
+    if (!environment.production) {
+      console.log('[VideoConsultationPage] ngOnDestroy called - cleaning up and disconnecting');
+    }
     this.destroy$.next();
     this.destroy$.complete();
     this.videoCallService.disconnect();
@@ -393,8 +402,9 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
       await this.videoCallService.connect(config);
 
       // Enable camera/microphone separately - don't fail the whole join if camera is unavailable
+      await this.authService.authReady;
       try {
-        await this.videoCallService.enableCamera(true);
+        await this.videoCallService.enableCamera(!this.isAnonymousUser());
       } catch {
         // Camera not available, continue without it
       }
@@ -442,6 +452,12 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
   }
 
   onLobbyClose(): void {
+    if (this.isAnonymousUser() && this.consultationId) {
+      void this.navCtrl.navigateRoot(['/home'], {
+        queryParams: { openChat: this.consultationId },
+      });
+      return;
+    }
     this.navCtrl.back();
   }
 
@@ -562,6 +578,12 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
   }
 
   async toggleCamera(): Promise<void> {
+    if (!this.isCameraEnabled && this.isAnonymousUser()) {
+      const confirmed = await confirmAnonymousCamera(this.alertCtrl);
+      if (!confirmed) {
+        return;
+      }
+    }
     try {
       await this.videoCallService.toggleCamera();
     } catch (error) {

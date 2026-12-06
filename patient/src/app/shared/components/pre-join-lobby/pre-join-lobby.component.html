@@ -22,6 +22,11 @@
               <ion-text class="permission-text">{{ permissionError() }}</ion-text>
             } @else {
               <ion-text color="medium">{{ 'preJoinLobby.cameraOff' | translate }}</ion-text>
+              @if (anonymousMode()) {
+                <ion-text color="medium" style="font-size: 0.78rem; margin-top: 4px;">
+                  Camera stays off by default while anonymous
+                </ion-text>
+              }
             }
           </div>
         }

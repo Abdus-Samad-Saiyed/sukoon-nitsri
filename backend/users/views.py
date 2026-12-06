@@ -715,19 +715,140 @@ class UserConsultationsViewSet(viewsets.ReadOnlyModelViewSet):
         if consultation.created_by:
             users_to_notify.add(consultation.created_by.pk)
 
-        for user_pk in users_to_notify:
-            async_to_sync(channel_layer.group_send)(
-                user_group(user_pk),
-                {
-                    "type": "call_response",
-                    "consultation_id": consultation.pk,
-                    "accepted": accepted,
-                    "responder_id": request.user.pk,
-                    "responder_name": responder_name,
-                },
-            )
+            for user_pk in users_to_notify:
+                async_to_sync(channel_layer.group_send)(
+                    user_group(user_pk),
+                    {
+                        "type": "call_response",
+                        "consultation_id": consultation.pk,
+                        "accepted": accepted,
+                        "responder_id": request.user.pk,
+                        "responder_name": responder_name,
+                    },
+                )
 
         return Response({"detail": "ok"})
+
+    @action(detail=True, methods=["post"])
+    def call(self, request, pk=None):
+        """Start or join an immediate online call appointment for this consultation."""
+        from datetime import timedelta
+
+        from constance import config
+        from consultations.models import AppointmentStatus, QueueMembership, Type
+
+        consultation = self.get_object()
+        if consultation.closed_at:
+            return Response(
+                {"error": _("Cannot call in a closed consultation.")},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        now = timezone.now()
+        early_join_delta = timedelta(
+            minutes=int(getattr(config, "appointment_early_join_minutes", 15) or 15)
+        )
+        appointment = (
+            consultation.appointments.filter(
+                type=Type.online,
+                status=AppointmentStatus.scheduled,
+                scheduled_at__lte=now + early_join_delta,
+            )
+            .filter(Q(end_expected_at__isnull=True) | Q(end_expected_at__gte=now))
+            .order_by("-scheduled_at", "-id")
+            .first()
+        )
+
+        practitioner = consultation.owned_by
+        if (
+            practitioner is None
+            and consultation.created_by
+            and consultation.created_by.is_practitioner
+        ):
+            practitioner = consultation.created_by
+        if practitioner is None and consultation.group_id:
+            membership = (
+                QueueMembership.objects.filter(
+                    queue_id=consultation.group_id,
+                    user__is_active=True,
+                    user__is_practitioner=True,
+                )
+                .select_related("user")
+                .order_by("id")
+                .first()
+            )
+            if membership:
+                practitioner = membership.user
+        if practitioner is None:
+            practitioner = (
+                User.objects.filter(
+                    is_practitioner=True, is_active=True, is_superuser=False
+                )
+                .order_by("id")
+                .first()
+            ) or (
+                User.objects.filter(is_practitioner=True, is_active=True)
+                .order_by("id")
+                .first()
+            )
+
+        if practitioner and consultation.owned_by_id is None:
+            consultation.owned_by = practitioner
+            consultation.save(update_fields=["owned_by"])
+
+        if appointment is None:
+            duration = int(
+                getattr(config, "default_appointment_duration_in_minutes", 30) or 30
+            )
+            with transaction.atomic():
+                appointment = Appointment.objects.create(
+                    type=Type.online,
+                    status=AppointmentStatus.scheduled,
+                    consultation=consultation,
+                    title=consultation.title or _("Call session"),
+                    scheduled_at=now,
+                    end_expected_at=now + timedelta(minutes=duration),
+                    created_by=practitioner or request.user,
+                )
+                Participant.objects.create(
+                    appointment=appointment,
+                    user=request.user,
+                    is_active=True,
+                    is_confirmed=True,
+                    is_invited=False,
+                )
+                if practitioner and practitioner.pk != request.user.pk:
+                    Participant.objects.create(
+                        appointment=appointment,
+                        user=practitioner,
+                        is_active=True,
+                        is_confirmed=True,
+                        is_invited=False,
+                    )
+        else:
+            Participant.objects.update_or_create(
+                appointment=appointment,
+                user=request.user,
+                defaults={"is_active": True, "is_confirmed": True},
+            )
+            if practitioner and practitioner.pk != request.user.pk:
+                Participant.objects.get_or_create(
+                    appointment=appointment,
+                    user=practitioner,
+                    defaults={
+                        "is_active": True,
+                        "is_confirmed": True,
+                        "is_invited": False,
+                    },
+                )
+
+        return Response(
+            {
+                "appointment_id": appointment.pk,
+                "consultation_id": consultation.pk,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class MessageAttachmentView(APIView):

@@ -82,23 +82,26 @@ class AppointmentTranscriptionConsumer(TenantConsumerMixin, AsyncWebsocketConsum
         # participants. Attendance is the rule here, as it is for `join`.
         # Checked last so `disconnect` finds the state above initialised.
         if not await self._is_active_participant():
-            logger.warning(
-                f"Transcription WS refused: appointment={self.appointment_pk} "
-                f"user={self.user.pk} is not an active participant"
-            )
+            if settings.DEBUG:
+                logger.warning(
+                    f"Transcription WS refused: appointment={self.appointment_pk} "
+                    f"user={self.user.pk} is not an active participant"
+                )
             await self.close(code=4003)
             return
 
         await self.accept()
-        logger.info(
-            f"Transcription WS connected: appointment={self.appointment_pk} user={self.user.pk}"
-        )
+        if settings.DEBUG:
+            logger.debug(
+                f"Transcription WS connected: appointment={self.appointment_pk} user={self.user.pk}"
+            )
 
     async def disconnect(self, close_code):
         await self._stop_transcription()
-        logger.info(
-            f"Transcription WS disconnected: appointment={self.appointment_pk} code={close_code}"
-        )
+        if settings.DEBUG:
+            logger.debug(
+                f"Transcription WS disconnected: appointment={self.appointment_pk} code={close_code}"
+            )
 
     async def receive(self, text_data=None, bytes_data=None):
         if bytes_data:
@@ -136,10 +139,11 @@ class AppointmentTranscriptionConsumer(TenantConsumerMixin, AsyncWebsocketConsum
 
         speaker = await self._resolve_speaker(speaker_label)
         if speaker is None:
-            logger.warning(
-                f"Transcription refused: appointment={self.appointment_pk} "
-                f"speaker_label={speaker_label!r} is not an active participant"
-            )
+            if settings.DEBUG:
+                logger.warning(
+                    f"Transcription refused: appointment={self.appointment_pk} "
+                    f"speaker_label={speaker_label!r} is not an active participant"
+                )
             await self._send_json({
                 "event": "transcription_error",
                 "message": "Unknown speaker",

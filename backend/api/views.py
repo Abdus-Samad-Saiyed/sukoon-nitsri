@@ -2,13 +2,27 @@ from datetime import timedelta
 import secrets
 from zoneinfo import ZoneInfo
 
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
 from constance import config
 from consultations.assignments import AssignmentManager
-from consultations.models import Participant, Queue, Reason, Request, RequestStatus, Type
+from consultations.models import (
+    Appointment,
+    AppointmentStatus,
+    Consultation,
+    Participant,
+    Queue,
+    Reason,
+    Request,
+    RequestStatus,
+    Type,
+)
+from core.channel_groups import user_group
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.core import signing
-from django.db import transaction
+from django.db import connection, transaction
+from django.db.models import Count
 from django.shortcuts import render
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -21,6 +35,7 @@ from rest_framework.views import APIView
 from core.authentication import TenantRefreshToken
 from core.throttling import AnonymousTokenRateThrottle
 from users.models import User
+from users.services import user_online_service
 from users.verification import (
     MAX_VERIFICATION_ATTEMPTS,
     TOKEN_GRACE_PERIOD,
@@ -351,10 +366,10 @@ class AnonymousTokenAuthView(APIView):
 
 
 class AnonymousSessionView(APIView):
-    """Create a temporary identity-free student session and consultation request.
+    """Create a temporary identity-free student session and connect directly to a practitioner.
 
-    Supports both immediate queue-backed counselling chat and scheduled anonymous
-    appointments using existing Reason / Queue / Appointment assignment handlers.
+    Supports immediate Chat sessions and immediate or scheduled Call sessions
+    without requiring email, phone number, or pre-session forms.
     """
 
     permission_classes = [AllowAny]
@@ -364,14 +379,15 @@ class AnonymousSessionView(APIView):
     @extend_schema(
         summary="Start Anonymous Counselling Session",
         description=(
-            "Create a temporary account without email or phone, assign an "
-            "immediate queue chat or scheduled slot, and return JWT tokens "
-            "plus a private re-entry link."
+            "Create a temporary account without email or phone, connect directly "
+            "to an available practitioner for a Chat or Call session, and return "
+            "JWT tokens plus session/appointment identifiers."
         ),
         request={
             "application/json": {
                 "type": "object",
                 "properties": {
+                    "mode": {"type": "string", "enum": ["chat", "call"]},
                     "nickname": {"type": "string", "maxLength": 40},
                     "reason_id": {"type": "integer"},
                     "expected_at": {"type": "string", "format": "date-time"},
@@ -412,7 +428,8 @@ class AnonymousSessionView(APIView):
         if len(comment) > 2000:
             comment = comment[:2000]
 
-        reason = self._resolve_reason(data.get("reason_id"))
+        mode = str(data.get("mode") or "").strip().lower()
+        reason = self._resolve_reason(data.get("reason_id"), mode=mode)
         if reason is None:
             return Response(
                 {"error": "No anonymous counselling session type is available right now."},
@@ -421,22 +438,34 @@ class AnonymousSessionView(APIView):
 
         expected_at = None
         expected_with = None
-        if reason.assignment_method == "appointment":
-            expected_at, dt_error = self._parse_expected_at(data.get("expected_at"))
+        raw_expected_at = data.get("expected_at")
+        if reason.assignment_method == "appointment" and raw_expected_at not in (None, ""):
+            expected_at, dt_error = self._parse_expected_at(raw_expected_at)
             if dt_error:
                 return Response({"error": dt_error}, status=status.HTTP_400_BAD_REQUEST)
 
-            raw_doctor_id = data.get("expected_with_id")
-            if raw_doctor_id is not None and raw_doctor_id != "":
-                try:
-                    expected_with = User.objects.get(
-                        pk=int(raw_doctor_id), is_practitioner=True, is_active=True
-                    )
-                except (ValueError, TypeError, User.DoesNotExist):
-                    return Response(
-                        {"error": "Selected counsellor is not available."},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
+        raw_doctor_id = data.get("expected_with_id")
+        if raw_doctor_id is not None and raw_doctor_id != "":
+            try:
+                expected_with = User.objects.get(
+                    pk=int(raw_doctor_id), is_practitioner=True, is_active=True
+                )
+            except (ValueError, TypeError, User.DoesNotExist):
+                return Response(
+                    {"error": "Selected counsellor is not available."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        counsellor = self._pick_direct_practitioner(expected_with=expected_with)
+        team_queue, _ = Queue.objects.get_or_create(name="NIT Srinagar Counselling Team")
+        is_immediate_call = (
+            reason.assignment_method == "appointment" and expected_at is None
+        )
+        if is_immediate_call and counsellor is None:
+            return Response(
+                {"error": "No counsellor is currently available."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         with transaction.atomic():
             anon_user = User(
@@ -454,34 +483,105 @@ class AnonymousSessionView(APIView):
             anon_user.set_unusable_password()
             anon_user.save()
 
-            req = Request(
-                created_by=anon_user,
-                beneficiary=anon_user,
-                reason=reason,
-                expected_at=expected_at,
-                expected_with=expected_with,
-                type=Type.online,
-                comment=comment or None,
-                status=RequestStatus.requested,
-            )
-            req._skip_async_assignment = True
-            req.save()
-
-            with AssignmentManager(req) as assignment:
-                assignment.handler.process()
-
-            if req.status != RequestStatus.accepted or not req.consultation_id:
-                transaction.set_rollback(True)
-                return Response(
-                    {"error": req.refused_reason or "Could not create anonymous session."},
-                    status=status.HTTP_400_BAD_REQUEST,
+            now = timezone.now()
+            if is_immediate_call:
+                consultation = Consultation.objects.create(
+                    title=f"Anonymous Session — {reason.name}",
+                    description=comment or None,
+                    beneficiary=anon_user,
+                    created_by=counsellor,
+                    owned_by=counsellor,
+                    group=team_queue,
+                    visible_by_patient=True,
+                    temporary=False,
                 )
+                duration = int(reason.duration or 30)
+                appointment = Appointment.objects.create(
+                    type=Type.online,
+                    status=AppointmentStatus.scheduled,
+                    consultation=consultation,
+                    title=reason.name,
+                    scheduled_at=now,
+                    end_expected_at=now + timedelta(minutes=duration),
+                    created_by=counsellor,
+                )
+                Participant.objects.create(
+                    appointment=appointment,
+                    user=anon_user,
+                    is_active=True,
+                    is_confirmed=True,
+                    is_invited=False,
+                )
+                if counsellor and counsellor.pk != anon_user.pk:
+                    Participant.objects.create(
+                        appointment=appointment,
+                        user=counsellor,
+                        is_active=True,
+                        is_confirmed=True,
+                        is_invited=False,
+                    )
+                req = Request(
+                    created_by=anon_user,
+                    beneficiary=anon_user,
+                    reason=reason,
+                    expected_at=now,
+                    expected_with=counsellor,
+                    type=Type.online,
+                    comment=comment or None,
+                    status=RequestStatus.accepted,
+                    consultation=consultation,
+                    appointment=appointment,
+                )
+                req._skip_async_assignment = True
+                req.save()
 
-            consultation = req.consultation
-            consultation.title = f"Anonymous Session — {reason.name}"
-            consultation.visible_by_patient = True
-            consultation.temporary = False
-            consultation.save(update_fields=["title", "visible_by_patient", "temporary"])
+                if counsellor:
+                    transaction.on_commit(
+                        lambda c_id=consultation.pk, p_id=counsellor.pk, u_id=anon_user.pk, q_name=team_queue.name, r_name=reason.name, alias=display_name: self._notify_practitioner_direct(
+                            p_id, c_id, u_id, alias, q_name, r_name
+                        )
+                    )
+            else:
+                req = Request(
+                    created_by=anon_user,
+                    beneficiary=anon_user,
+                    reason=reason,
+                    expected_at=expected_at,
+                    expected_with=expected_with or counsellor,
+                    type=Type.online,
+                    comment=comment or None,
+                    status=RequestStatus.requested,
+                )
+                req._skip_async_assignment = True
+                req.save()
+
+                with AssignmentManager(req) as assignment:
+                    assignment.handler.process()
+
+                if req.status != RequestStatus.accepted or not req.consultation_id:
+                    transaction.set_rollback(True)
+                    return Response(
+                        {"error": req.refused_reason or "Could not create anonymous session."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                consultation = req.consultation
+                consultation.title = f"Anonymous Session — {reason.name}"
+                consultation.visible_by_patient = True
+                consultation.temporary = False
+                if consultation.owned_by_id is None and counsellor is not None:
+                    consultation.owned_by = counsellor
+                if consultation.group_id is None and team_queue is not None:
+                    consultation.group = team_queue
+                consultation.save(
+                    update_fields=[
+                        "title",
+                        "visible_by_patient",
+                        "temporary",
+                        "owned_by",
+                        "group",
+                    ]
+                )
 
             refresh = TenantRefreshToken.for_user(anon_user)
 
@@ -513,12 +613,101 @@ class AnonymousSessionView(APIView):
         )
 
     @staticmethod
-    def _resolve_reason(reason_id):
+    def _pick_direct_practitioner(expected_with=None):
+        if expected_with is not None:
+            return expected_with
+        candidates = list(
+            User.objects.filter(
+                is_practitioner=True, is_active=True, is_superuser=False
+            ).order_by("id")
+        )
+        if not candidates:
+            candidates = list(
+                User.objects.filter(is_practitioner=True, is_active=True).order_by("id")
+            )
+        if not candidates:
+            return None
+
+        candidate_ids = [c.pk for c in candidates]
+        load_rows = (
+            Consultation.objects.filter(
+                closed_at__isnull=True, owned_by_id__in=candidate_ids
+            )
+            .values("owned_by_id")
+            .annotate(total=Count("id"))
+        )
+        loads = {row["owned_by_id"]: row["total"] for row in load_rows}
+        schema_name = getattr(connection, "schema_name", None)
+
+        def sort_key(user_obj):
+            try:
+                online = bool(user_online_service.is_user_online(user_obj.pk, schema_name))
+            except Exception:
+                online = False
+            return (0 if online else 1, loads.get(user_obj.pk, 0), user_obj.pk)
+
+        return min(candidates, key=sort_key)
+
+    @staticmethod
+    def _notify_practitioner_direct(
+        practitioner_id,
+        consultation_id,
+        user_id,
+        alias,
+        queue_name,
+        reason_name,
+    ):
+        try:
+            channel_layer = get_channel_layer()
+            if not channel_layer:
+                return
+            async_to_sync(channel_layer.group_send)(
+                user_group(practitioner_id),
+                {
+                    "type": "consultation",
+                    "consultation_id": consultation_id,
+                    "state": "request_assigned",
+                    "data": {
+                        "user_id": user_id,
+                        "user_name": alias,
+                        "queue_name": queue_name or "",
+                        "reason_name": reason_name or "",
+                    },
+                },
+            )
+        except Exception:
+            pass
+
+    @staticmethod
+    def _resolve_reason(reason_id, mode=""):
+        team_queue, _ = Queue.objects.get_or_create(name="NIT Srinagar Counselling Team")
         if reason_id not in (None, ""):
             try:
-                return Reason.objects.get(pk=int(reason_id), is_active=True)
+                reason = Reason.objects.get(pk=int(reason_id), is_active=True)
+                if reason.assignment_method == "queue" and reason.queue_assignee_id is None:
+                    reason.queue_assignee = team_queue
+                    reason.save(update_fields=["queue_assignee"])
+                return reason
             except (ValueError, TypeError, Reason.DoesNotExist):
                 return None
+
+        if mode == "call":
+            call_reason = (
+                Reason.objects.filter(is_active=True, assignment_method="appointment")
+                .order_by("id")
+                .first()
+            )
+            if call_reason:
+                return call_reason
+            return Reason.objects.create(
+                name="Call session",
+                duration=30,
+                assignment_method="appointment",
+                skip_doctor_selection=False,
+                queue_assignee=None,
+                speciality=None,
+                is_active=True,
+            )
 
         queue_reason = (
             Reason.objects.filter(is_active=True, assignment_method="queue")
@@ -526,11 +715,13 @@ class AnonymousSessionView(APIView):
             .first()
         )
         if queue_reason:
+            if queue_reason.queue_assignee_id is None:
+                queue_reason.queue_assignee = team_queue
+                queue_reason.save(update_fields=["queue_assignee"])
             return queue_reason
 
-        team_queue, _ = Queue.objects.get_or_create(name="NIT Srinagar Counselling Team")
         return Reason.objects.create(
-            name="Immediate Support Chat",
+            name="Chat session",
             duration=30,
             assignment_method="queue",
             skip_doctor_selection=True,

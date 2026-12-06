@@ -12,7 +12,7 @@ import {
   AlertController
 } from '@ionic/angular/standalone';
 import { TranslatePipe } from '@ngx-translate/core';
-import { Subject, takeUntil } from 'rxjs';
+import { Subject, firstValueFrom, takeUntil } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 import { ConsultationService } from '../../core/services/consultation.service';
 import { ConsultationWebSocketService } from '../../core/services/consultation-websocket.service';
@@ -86,6 +86,7 @@ export class HomePage implements OnInit, OnDestroy {
 
   // Chat inline state
   expandedConsultationId = signal<number | null>(null);
+  startingCallId = signal<number | null>(null);
   chatMessages = signal<Message[]>([]);
   isChatConnected = signal(false);
   isChatLoadingMore = signal(false);
@@ -437,6 +438,28 @@ export class HomePage implements OnInit, OnDestroy {
 
   viewConsultationDetails(consultation: Consultation): void {
     this.openChat(consultation.id);
+  }
+
+  async startConsultationCall(consultation: Consultation, event?: Event): Promise<void> {
+    event?.stopPropagation();
+    if (this.startingCallId()) {
+      return;
+    }
+    this.startingCallId.set(consultation.id);
+    try {
+      const res = await firstValueFrom(
+        this.consultationService.startConsultationCall(consultation.id)
+      );
+      await this.navCtrl.navigateForward(`/consultation/${res.consultation_id}/video`, {
+        queryParams: { appointmentId: res.appointment_id },
+      });
+    } catch (error: any) {
+      await this.showError(
+        error?.error?.error || error?.error?.detail || 'Could not start call.'
+      );
+    } finally {
+      this.startingCallId.set(null);
+    }
   }
 
   getConsultationStatusConfig(status: string): { label: string; color: 'warning' | 'info' | 'primary' | 'success' | 'muted' } {
