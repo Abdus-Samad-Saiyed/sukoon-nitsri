@@ -82,6 +82,42 @@
       cursor: pointer;
     }
   }
+
+  .anon-entry {
+    margin-top: 14px;
+    text-align: center;
+  }
+
+  .anon-entry-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 16px;
+    border-radius: 10px;
+    border: 1.5px dashed rgba(14, 116, 144, 0.45);
+    background: #f0fdfa;
+    color: #0e7490;
+    font-size: 0.9rem;
+    font-weight: 600;
+    line-height: 1.3;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+
+    ion-icon {
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+
+    &:hover {
+      background: #ccfbf1;
+      border-color: #0e7490;
+      border-style: solid;
+    }
+  }
 }
 
 @media (max-width: 700px) {
@@ -140,29 +176,6 @@
         background: var(--ion-color-primary, #0891b2);
         color: #fff;
       }
-    }
-  }
-
-  .anon-entry {
-    margin-top: 12px;
-    text-align: center;
-  }
-
-  .anon-entry-btn {
-    width: 100%;
-    padding: 10px 14px;
-    border-radius: 10px;
-    border: 1px dashed #67e8f9;
-    background: #f0fdfa;
-    color: #0e7490;
-    font-size: 0.86rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-
-    &:hover {
-      background: #ecfeff;
-      border-color: #0e7490;
     }
   }
 }

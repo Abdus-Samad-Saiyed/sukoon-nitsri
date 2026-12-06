@@ -1,4 +1,4 @@
-<ion-content id="main-content" role="main" class="login-content" [scrollY]="false">
+<ion-content id="main-content" role="main" class="login-content">
   <div class="auth-card">
     <app-auth-branding />
     <div class="right-side">
@@ -19,7 +19,8 @@
 
         <div class="anon-entry">
           <button type="button" class="anon-entry-btn" (click)="goToAnonymous()">
-            Or start an Anonymous Support Session →
+            <ion-icon name="shield-outline" aria-hidden="true"></ion-icon>
+            <span>Start an Anonymous Session</span>
           </button>
         </div>
 

@@ -1,6 +1,7 @@
 import { Component, OnInit, inject } from "@angular/core";
 import {
   IonContent,
+  IonIcon,
   IonText,
   NavController,
 } from "@ionic/angular/standalone";
@@ -26,6 +27,7 @@ import { PwaInstallPromptComponent } from '../../shared/components/pwa-install-p
   imports: [
     TranslatePipe,
     IonContent,
+    IonIcon,
     IonText,
     LanguageSelectorComponent,
     AuthBrandingComponent,
