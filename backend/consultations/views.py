@@ -2121,8 +2121,10 @@ class DashboardPractitionerView(APIView):
         now = timezone.now() - timedelta(minutes=30)
         tomorrow = timezone.now().date() + timedelta(days=1)
 
-        # Consultations accessibles par l'utilisateur
-        consultations_qs = Consultation.objects.accessible_by(user).active
+        # Consultations accessibles par l'utilisateur (include temporary/anonymous queued sessions)
+        consultations_qs = Consultation.objects.accessible_by(
+            user, include_temporary=True
+        ).active
 
         upcoming_appointments = Appointment.objects.filter(
             participants=user,
