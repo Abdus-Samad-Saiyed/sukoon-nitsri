@@ -2139,10 +2139,13 @@ class DashboardPractitionerView(APIView):
 
         from .utils import appointment_active_q
 
+        has_scheduled_active = (
+            appointment_active_q("appointments")
+            & Q(appointments__status=AppointmentStatus.scheduled)
+        )
         overdue_qs = annotate_unassigned_request(
-            consultations_qs.active.exclude(
-                appointment_active_q("appointments")
-                & Q(appointments__status=AppointmentStatus.scheduled),
+            consultations_qs.active.filter(
+                Q(owned_by__isnull=True) | ~has_scheduled_active
             ).distinct()
         ).order_by("-_unassigned_request", "-created_at")
         overdue_total = overdue_qs.count()

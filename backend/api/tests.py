@@ -207,3 +207,29 @@ class AnonymousSessionViewTests(TenantTestCase):
         )
         self.assertEqual(resp.status_code, 200, resp.content)
         self.assertIn("access", resp.json())
+
+    def test_unclaimed_anonymous_call_visible_on_dashboard_and_claim_enables_can_join(self):
+        create_resp = self.client.post(
+            reverse("anonymous_session"),
+            data={"mode": "call", "reason_id": self.appt_reason.id},
+            content_type="application/json",
+        )
+        self.assertEqual(create_resp.status_code, 201, create_resp.content)
+        payload = create_resp.json()
+        cid = payload["consultation_id"]
+        aid = payload["appointment_id"]
+        self.assertIsNotNone(aid)
+
+        self.client.force_authenticate(user=self.counsellor)
+        dash_resp = self.client.get("/api/dashboard/practitioner/")
+        self.assertEqual(dash_resp.status_code, 200, dash_resp.content)
+        overdue_ids = [c["id"] for c in dash_resp.json()["overdue_consultations"]]
+        self.assertIn(cid, overdue_ids)
+
+        claim_resp = self.client.post(f"/api/consultations/{cid}/claim/")
+        self.assertEqual(claim_resp.status_code, 200, claim_resp.content)
+
+        appts_resp = self.client.get(f"/api/consultations/{cid}/appointments/")
+        self.assertEqual(appts_resp.status_code, 200, appts_resp.content)
+        appts = appts_resp.json()["results"] if isinstance(appts_resp.json(), dict) else appts_resp.json()
+        self.assertTrue(any(a["id"] == aid and a["can_join"] is True for a in appts))

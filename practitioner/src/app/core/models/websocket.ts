@@ -316,6 +316,7 @@ export interface RequestAssignedEvent {
     priority?: boolean;
     is_anonymous?: boolean;
     mode?: 'chat' | 'call';
+    appointment_id?: number | null;
   };
 }
 

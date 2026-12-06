@@ -23,6 +23,7 @@ export interface RequestAssignedData {
   priority?: boolean;
   isAnonymous?: boolean;
   mode?: 'chat' | 'call';
+  appointmentId?: number | null;
 }
 
 const INCOMING_CALL_TOAST_ID = 'incoming-call';
@@ -191,6 +192,11 @@ export class IncomingCallService {
         : 'PRIORITY · ANONYMOUS CHAT'
       : undefined;
 
+    const isCallRequest = data.mode === 'call' || !!data.appointmentId;
+    const acceptLabel = isCallRequest
+      ? this.t.instant('incomingCall.acceptAndJoin')
+      : this.t.instant('incomingCall.takeOver');
+
     this.toasterService.show(
       isPriority ? 'warning' : 'neutral',
       this.t.instant('incomingCall.requestAssigned', { name: data.requesterName }),
@@ -204,8 +210,9 @@ export class IncomingCallService {
         icon: isPriority ? 'warning' : 'phone',
         actions: [
           {
-            label: this.t.instant('incomingCall.takeOver'),
-            callback: () => this.takeOverConsultation(data.consultationId),
+            label: acceptLabel,
+            callback: () =>
+              this.takeOverConsultation(data.consultationId, data.appointmentId),
           },
           {
             label: this.t.instant('incomingCall.later'),
@@ -225,7 +232,10 @@ export class IncomingCallService {
     this.dismissRequestToast(consultationId);
   }
 
-  private takeOverConsultation(consultationId: number): void {
+  private takeOverConsultation(
+    consultationId: number,
+    appointmentId?: number | null
+  ): void {
     this.stopRingtone();
     this.toasterService.dismiss(`${REQUEST_ASSIGNED_TOAST_ID}-${consultationId}`);
 
@@ -233,6 +243,13 @@ export class IncomingCallService {
       .claimConsultation(consultationId)
       .subscribe({
         next: () => {
+          if (appointmentId) {
+            this.router.navigate(
+              [`/${RoutePaths.USER}/${RoutePaths.CONSULTATIONS}`, consultationId],
+              { queryParams: { appointmentId: String(appointmentId), join: 'true' } },
+            );
+            return;
+          }
           this.router.navigate([
             `/${RoutePaths.USER}/${RoutePaths.CONSULTATIONS}`,
             consultationId,

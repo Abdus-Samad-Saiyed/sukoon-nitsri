@@ -824,6 +824,9 @@
     "languageGerman": "German",
     "languageFrench": "French",
     "callBeneficiary": "Call Client",
+    "joinCall": "Join Call",
+    "acceptAndJoinCall": "Accept & Join Call",
+    "acceptSession": "Accept Session",
     "callFailed": "Failed to initiate the call. Please try again.",
     "callDisabled": "Call unavailable",
     "callDisabledAppointment": "You have an ongoing appointment. Click again to call anyway.",
@@ -1233,6 +1236,7 @@
     "decline": "Decline",
     "requestAssigned": "New request from {{name}}",
     "takeOver": "Take over",
+    "acceptAndJoin": "Accept & Join Call",
     "later": "Later",
     "takeOverErrorTitle": "Could not take over"
   },

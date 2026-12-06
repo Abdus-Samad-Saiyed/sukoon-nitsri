@@ -168,6 +168,7 @@ export class ConsultationDetail implements OnInit, OnDestroy {
 
 
   isCallingBeneficiary = signal(false);
+  isClaimingSession = signal(false);
   consultationCallConfig = signal<{ url: string; token: string; room: string } | undefined>(undefined);
 
   showBeneficiaryLinkModal = signal(false);
@@ -185,6 +186,26 @@ export class ConsultationDetail implements OnInit, OnDestroy {
       const start = new Date(a.scheduled_at).getTime();
       return (start - now) <= earlyMs;
     }) ?? null;
+  });
+
+  activeOnlineAppointment = computed<Appointment | null>(() => {
+    const now = Date.now();
+    const earlyMs = this.appointmentEarlyJoinMinutes * 60 * 1000;
+    const trailingMs = this.callLimitJoinMinutes * 60 * 1000;
+    const defaultDurationMs = this.defaultAppointmentDurationMinutes * 60 * 1000;
+
+    return (
+      this.appointments().find(a => {
+        if (a.status !== AppointmentStatus.SCHEDULED) return false;
+        if (a.type !== AppointmentType.ONLINE) return false;
+        const start = new Date(a.scheduled_at).getTime();
+        if (start - now > earlyMs) return false;
+        const end = a.end_expected_at
+          ? new Date(a.end_expected_at).getTime()
+          : start + defaultDurationMs;
+        return end + trailingMs >= now;
+      }) ?? null
+    );
   });
 
   hasUpcomingAppointment = computed(() => !!this.upcomingAppointment());
@@ -339,6 +360,8 @@ export class ConsultationDetail implements OnInit, OnDestroy {
   consultationAutoDeleteHours = 0;
   // Only used by the "call the patient" flow; the panel owns its own copy.
   appointmentEarlyJoinMinutes = 5;
+  callLimitJoinMinutes = 15;
+  defaultAppointmentDurationMinutes = 30;
 
   appointmentPanel = viewChild(AppointmentPanel);
   appointmentInitialFilter = signal<AppointmentTimeFilter>('upcoming');
@@ -354,6 +377,9 @@ export class ConsultationDetail implements OnInit, OnDestroy {
       next: (config) => {
         this.consultationAutoDeleteHours = config.consultation_auto_delete_hours || 0;
         this.appointmentEarlyJoinMinutes = config.appointment_early_join_minutes || 5;
+        this.callLimitJoinMinutes = config.call_limit_join_minutes || 15;
+        this.defaultAppointmentDurationMinutes =
+          config.default_appointment_duration_in_minutes || 30;
       },
       error: (err: unknown) => {
         console.error('Failed to get app config:', err);
@@ -1749,19 +1775,87 @@ export class ConsultationDetail implements OnInit, OnDestroy {
 
 
   callBeneficiary(): void {
-    if (this.isCallingBeneficiary() || this.activeCallService.hasActiveCall) {
+    if (
+      this.isCallingBeneficiary() ||
+      this.isClaimingSession() ||
+      this.activeCallService.hasActiveCall
+    ) {
+      return;
+    }
+
+    if (!this.consultation()?.owned_by && !this.consultation()?.closed_at) {
+      this.claimAndJoinCall();
+      return;
+    }
+
+    const activeAppt = this.activeOnlineAppointment();
+    if (activeAppt && activeAppt.can_join !== false) {
+      if (activeAppt.participants.length > 2) {
+        this.showCallAppointmentModal.set(true);
+        return;
+      }
+      this.joinCallAction();
       return;
     }
 
     const upcoming = this.upcomingAppointment();
-    if (upcoming) {
-      // If appointment has more than just patient + practitioner, show modal
-      if (upcoming.participants.length > 2) {
-        this.showCallAppointmentModal.set(true);
-        return;
-      }
+    if (upcoming && upcoming.participants.length > 2) {
+      this.showCallAppointmentModal.set(true);
+      return;
     }
 
+    this.doCallBeneficiary();
+  }
+
+  claimAndJoinCall(): void {
+    if (this.isClaimingSession() || this.consultation()?.closed_at) {
+      return;
+    }
+    const targetAppt = this.activeOnlineAppointment();
+    this.isClaimingSession.set(true);
+
+    this.consultationService.claimConsultation(this.consultationId).subscribe({
+      next: (claimed) => {
+        this.isClaimingSession.set(false);
+        this.consultation.set(claimed);
+        this.incomingCallService.dismissRequestToast(this.consultationId);
+        this.appointmentPanel()?.reload();
+        if (targetAppt) {
+          this.activeCallService.startCall({
+            appointmentId: targetAppt.id,
+            consultationId: this.consultationId,
+          });
+          this.incomingCallService.setActiveCall(targetAppt.id);
+        }
+      },
+      error: (err) => {
+        this.isClaimingSession.set(false);
+        this.toasterService.show(
+          'error',
+          this.t.instant('incomingCall.takeOverErrorTitle'),
+          getErrorMessage(err)
+        );
+      },
+    });
+  }
+
+  joinCallAction(): void {
+    if (this.activeCallService.hasActiveCall) {
+      return;
+    }
+    if (!this.consultation()?.owned_by && !this.consultation()?.closed_at) {
+      this.claimAndJoinCall();
+      return;
+    }
+    const activeAppt = this.activeOnlineAppointment();
+    if (activeAppt) {
+      this.activeCallService.startCall({
+        appointmentId: activeAppt.id,
+        consultationId: this.consultationId,
+      });
+      this.incomingCallService.setActiveCall(activeAppt.id);
+      return;
+    }
     this.doCallBeneficiary();
   }
 

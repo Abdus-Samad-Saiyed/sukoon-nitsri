@@ -95,11 +95,12 @@ class ConsultationFilter(django_filters.FilterSet):
             # No user context: fall back to upcoming-only classification.
             return queryset.filter(has_upcoming) if value else queryset.filter(~has_upcoming)
         has_unread = has_unread_messages(user)
+        unassigned = Q(owned_by__isnull=True)
         if value is True:
-            # "Planifié": something upcoming AND nothing left to read.
-            return queryset.filter(has_upcoming & ~has_unread)
-        # "À traiter": nothing upcoming OR unread messages.
-        return queryset.filter(~has_upcoming | has_unread)
+            # "Planifié": something upcoming, owned, and nothing left to read.
+            return queryset.filter(has_upcoming & ~has_unread & ~unassigned)
+        # "À traiter": unassigned queue requests, nothing upcoming, or unread messages.
+        return queryset.filter(unassigned | ~has_upcoming | has_unread)
 
     def filter_unassigned_request(self, queryset, name, value):
         # Consultations without an owner that originate from a Request,

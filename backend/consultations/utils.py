@@ -293,11 +293,22 @@ def send_priority_queue_prompt(
     if not channel_layer:
         return
 
+    from .models import AppointmentStatus, Type
+
     anon_flag = bool(consultation.temporary if is_anonymous is None else is_anonymous)
     requester = consultation.beneficiary or consultation.created_by
     requester_name = ""
     if requester:
         requester_name = requester.name or requester.email or ""
+
+    active_online_appt = (
+        consultation.appointments.filter(
+            status=AppointmentStatus.scheduled,
+            type=Type.online,
+        )
+        .order_by("scheduled_at")
+        .first()
+    )
 
     payload = {
         "type": "consultation",
@@ -311,6 +322,7 @@ def send_priority_queue_prompt(
             "priority": anon_flag,
             "is_anonymous": anon_flag,
             "mode": mode,
+            "appointment_id": active_online_appt.pk if active_online_appt else None,
         },
     }
 
@@ -359,7 +371,7 @@ def broadcast_request_claimed(consultation, claimed_by_id):
 
 def notify_waiting_queue_on_free(practitioner):
     """When a practitioner closes their active session, prompt them for the next waiting queue session."""
-    from .models import Consultation, Type
+    from .models import AppointmentStatus, Consultation, Type
 
     if not practitioner or not getattr(practitioner, "is_practitioner", False):
         return
@@ -380,8 +392,8 @@ def notify_waiting_queue_on_free(practitioner):
         return
 
     has_online_appt = waiting.appointments.filter(
-        type=Type.online, closed_at__isnull=True if False else None
-    ).exists() if False else waiting.appointments.filter(type=Type.online).exists()
+        type=Type.online, status=AppointmentStatus.scheduled
+    ).exists()
     send_priority_queue_prompt(
         waiting,
         reason_name=waiting.title or "",

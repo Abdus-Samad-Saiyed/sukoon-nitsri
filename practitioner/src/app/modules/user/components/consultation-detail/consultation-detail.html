@@ -56,6 +56,27 @@
                   (buttonClick)="saveConsultationChanges()">
                 </app-button>
                 } @else {
+                @if (!consultation()?.closed_at && !activeCallService.hasActiveCall) {
+                  @if (!consultation()?.owned_by) {
+                    <app-button
+                      [text]="activeOnlineAppointment() ? ('consultationDetail.acceptAndJoinCall' | translate) : ('consultationDetail.acceptSession' | translate)"
+                      [leftIcon]="activeOnlineAppointment() ? 'video' : 'check'"
+                      [style]="ButtonStyleEnum.primary"
+                      [size]="ButtonSizeEnum.small"
+                      [loading]="isClaimingSession()"
+                      [disabled]="isClaimingSession()"
+                      (buttonClick)="claimAndJoinCall()">
+                    </app-button>
+                  } @else if (activeOnlineAppointment()?.can_join !== false && activeOnlineAppointment()) {
+                    <app-button
+                      [text]="'consultationDetail.joinCall' | translate"
+                      leftIcon="video"
+                      [style]="ButtonStyleEnum.primary"
+                      [size]="ButtonSizeEnum.small"
+                      (buttonClick)="joinCallAction()">
+                    </app-button>
+                  }
+                }
                 <app-button
                   [text]="'consultationDetail.edit' | translate"
                   leftIcon="edit"
@@ -511,12 +532,12 @@
           @if (consultation()?.beneficiary) {
           <app-button
             messageListHeaderAction
-            [text]="'consultationDetail.callBeneficiary' | translate"
-            leftIcon="phone"
+            [text]="activeOnlineAppointment() ? ('consultationDetail.joinCall' | translate) : ('consultationDetail.callBeneficiary' | translate)"
+            [leftIcon]="activeOnlineAppointment() ? 'video' : 'phone'"
             [style]="ButtonStyleEnum.primary"
             [size]="ButtonSizeEnum.small"
-            [loading]="isCallingBeneficiary()"
-            [disabled]="isCallingBeneficiary() || !consultation()?.beneficiary?.is_online"
+            [loading]="isCallingBeneficiary() || isClaimingSession()"
+            [disabled]="isCallingBeneficiary() || isClaimingSession() || (!activeOnlineAppointment() && !consultation()?.beneficiary?.is_online)"
             (buttonClick)="callBeneficiary()">
           </app-button>
           }

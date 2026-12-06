@@ -89,6 +89,7 @@ export class App implements OnInit, OnDestroy {
           priority: event.data.priority,
           isAnonymous: event.data.is_anonymous,
           mode: event.data.mode,
+          appointmentId: event.data.appointment_id,
         });
       });
 

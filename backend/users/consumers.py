@@ -1,10 +1,12 @@
 import asyncio
 import logging
 
+from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from core.channel_groups import broadcast_group, user_group
 from core.consumers import TenantConsumerMixin
 from django.conf import settings
+from django_tenants.utils import schema_context
 
 from .services import async_user_online_service
 
@@ -192,6 +194,23 @@ class WebsocketConsumer(UserOnlineStatusMixin, AsyncJsonWebsocketConsumer):
         )
 
         await super().connect()
+
+        if getattr(user, "is_practitioner", False):
+            asyncio.ensure_future(self._prompt_waiting_queue(user, self.schema_name))
+
+    @staticmethod
+    async def _prompt_waiting_queue(user, schema_name):
+        """Send a priority drop-down prompt if a waiting queue session already exists."""
+        def _notify():
+            from consultations.utils import notify_waiting_queue_on_free
+
+            with schema_context(schema_name):
+                notify_waiting_queue_on_free(user)
+
+        try:
+            await database_sync_to_async(_notify)()
+        except Exception:
+            pass
 
     async def disconnect(self, close_code):
         """Disconnect: remove own channel from broadcast first, then broadcast offline."""
