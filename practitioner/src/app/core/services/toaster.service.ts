@@ -42,6 +42,8 @@ export class ToasterService {
       delay,
       icon: opts.icon ?? DEFAULT_ICONS[type],
       closable: opts.closable ?? true,
+      priority: opts.priority,
+      badge: opts.badge,
       actions: opts.actions,
       trace: opts.trace,
     };

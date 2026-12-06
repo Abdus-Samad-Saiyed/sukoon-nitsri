@@ -42,7 +42,7 @@ from mediaserver.exceptions import NoMediaServerAvailable, RemoteUnmuteDisabled
 from mediaserver.models import Server
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -69,7 +69,14 @@ from .models import (
     Type,
 )
 from .paginations import ConsultationPagination
-from .utils import consultation_access_q, roster_participant_q
+from .utils import (
+    broadcast_request_claimed,
+    consultation_access_q,
+    get_booking_lead_minutes,
+    notify_waiting_queue_on_free,
+    practitioner_has_active_session,
+    roster_participant_q,
+)
 from .permissions import IsPractitioner
 from .serializers import (
     AppointmentAddParticipantsSerializer,
@@ -228,6 +235,88 @@ class ConsultationViewSet(FhirViewSetMixin, CreatedByMixin, viewsets.ModelViewSe
         doctors = doctors.select_related("main_organisation").order_by("first_name", "last_name")
         return Response(UserDetailsSerializer(doctors, many=True).data)
 
+    @staticmethod
+    def _attach_owner_to_open_appointments(consultation, owner):
+        """Ensure the assigned counsellor is an active participant on scheduled online calls."""
+        if not owner:
+            return
+        for appt in consultation.appointments.filter(
+            status=AppointmentStatus.scheduled,
+            type=Type.online,
+        ):
+            Participant.objects.update_or_create(
+                appointment=appt,
+                user=owner,
+                defaults={"is_active": True, "is_confirmed": True, "is_invited": False},
+            )
+
+    def perform_update(self, serializer):
+        with transaction.atomic():
+            instance = serializer.instance
+            locked = Consultation.objects.select_for_update().get(pk=instance.pk)
+            old_owner_id = locked.owned_by_id
+            if "owned_by" in serializer.validated_data:
+                new_owner = serializer.validated_data["owned_by"]
+                if (
+                    new_owner is not None
+                    and locked.closed_at is None
+                    and practitioner_has_active_session(
+                        new_owner.pk, exclude_consultation_id=locked.pk
+                    )
+                ):
+                    raise ValidationError(
+                        {
+                            "owned_by_id": _(
+                                "This counsellor already has an active session in progress. Please close it before assigning another session."
+                            )
+                        }
+                    )
+            updated = serializer.save()
+            if old_owner_id is None and updated.owned_by_id is not None:
+                self._attach_owner_to_open_appointments(updated, updated.owned_by)
+                transaction.on_commit(
+                    lambda c=updated, o=updated.owned_by_id: broadcast_request_claimed(
+                        c, o
+                    )
+                )
+
+    @extend_schema(responses=ConsultationSerializer)
+    @action(detail=True, methods=["post"])
+    def claim(self, request, pk=None):
+        """Claim an unassigned queued consultation for the current practitioner."""
+        consultation = self.get_object()
+        with transaction.atomic():
+            locked = Consultation.objects.select_for_update().get(pk=consultation.pk)
+            if locked.closed_at is not None:
+                return Response(
+                    {"detail": _("Cannot claim a closed session.")},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if locked.owned_by_id is not None and locked.owned_by_id != request.user.pk:
+                return Response(
+                    {"detail": _("This session has already been accepted by another counsellor.")},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if practitioner_has_active_session(
+                request.user.pk, exclude_consultation_id=locked.pk
+            ):
+                return Response(
+                    {
+                        "detail": _(
+                            "You already have an active session in progress. Please close it before accepting another."
+                        )
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+            locked.owned_by = request.user
+            locked.save(update_fields=["owned_by"])
+            self._attach_owner_to_open_appointments(locked, request.user)
+            transaction.on_commit(
+                lambda c=locked, o=request.user.pk: broadcast_request_claimed(c, o)
+            )
+        serializer = self.get_serializer(locked)
+        return Response(serializer.data)
+
     @action(detail=True, methods=["post"])
     def mark_read(self, request, pk=None):
         """Mark all messages in a consultation as read for the current user."""
@@ -354,6 +443,8 @@ class ConsultationViewSet(FhirViewSetMixin, CreatedByMixin, viewsets.ModelViewSe
 
         consultation.closed_at = timezone.now()
         consultation.save()
+
+        transaction.on_commit(lambda p=request.user: notify_waiting_queue_on_free(p))
 
         serializer = self.get_serializer(consultation)
         return Response(serializer.data)
@@ -1643,26 +1734,61 @@ class ReasonSlotsView(APIView):
         ).select_related("user")
 
         end_date = from_date + timedelta(days=15)
-        # Held appointments still occupy their slot, so they must keep it busy.
-        existing_appointments = Appointment.objects.filter(
-            scheduled_at__date__gte=from_date,
-            scheduled_at__date__lt=end_date,
-            status__in=[AppointmentStatus.scheduled, AppointmentStatus.completed],
-        ).select_related("consultation")
+        ist_tz = ZoneInfo("Asia/Kolkata")
+        range_start = datetime.combine(from_date, time.min, tzinfo=ist_tz)
+        range_end = datetime.combine(end_date, time.min, tzinfo=ist_tz)
+        practitioner_ids = [p.id for p in practitioners]
+
+        # Any scheduled/completed appointment where the counsellor is the consultation
+        # owner OR an active participant occupies that time window so no two overlapping
+        # slots can be booked for the same counsellor.
+        existing_appointments = (
+            Appointment.objects.filter(
+                Q(consultation__owned_by_id__in=practitioner_ids)
+                | Q(participant__user_id__in=practitioner_ids, participant__is_active=True),
+                scheduled_at__lt=range_end,
+                status__in=[AppointmentStatus.scheduled, AppointmentStatus.completed],
+            )
+            .filter(
+                Q(end_expected_at__gt=range_start)
+                | Q(
+                    end_expected_at__isnull=True,
+                    scheduled_at__gte=range_start - timedelta(minutes=reason.duration),
+                )
+            )
+            .select_related("consultation")
+            .prefetch_related("participant_set")
+            .distinct()
+        )
 
         appointment_lookup = {}
         for apt in existing_appointments:
-            consultation = apt.consultation
-            if consultation and consultation.owned_by:
-                practitioner_id = consultation.owned_by.id
-                apt_start = apt.scheduled_at
-                apt_end = apt.end_expected_at or (
-                    apt_start + timedelta(minutes=reason.duration)
-                )
+            apt_start = apt.scheduled_at
+            apt_end = apt.end_expected_at or (
+                apt_start + timedelta(minutes=reason.duration)
+            )
+            busy_ids = set()
+            if apt.consultation and apt.consultation.owned_by_id in practitioner_ids:
+                busy_ids.add(apt.consultation.owned_by_id)
+            for part in apt.participant_set.all():
+                if part.is_active and part.user_id in practitioner_ids:
+                    busy_ids.add(part.user_id)
+            for pid in busy_ids:
+                appointment_lookup.setdefault(pid, []).append((apt_start, apt_end))
 
-                if practitioner_id not in appointment_lookup:
-                    appointment_lookup[practitioner_id] = []
-                appointment_lookup[practitioner_id].append((apt_start, apt_end))
+        # Block current window for practitioners actively handling an open session
+        now = timezone.now()
+        active_owner_ids = Consultation.objects.filter(
+            owned_by_id__in=practitioner_ids,
+            closed_at__isnull=True,
+        ).values_list("owned_by_id", flat=True)
+        for pid in active_owner_ids:
+            appointment_lookup.setdefault(pid, []).append(
+                (now, now + timedelta(minutes=reason.duration))
+            )
+
+        lead_minutes = get_booking_lead_minutes()
+        earliest_bookable = now + timedelta(minutes=lead_minutes)
 
         available_slots = []
         seen_slots = set()
@@ -1738,8 +1864,8 @@ class ReasonSlotsView(APIView):
                         slot_start_aware = current_datetime.replace(tzinfo=doctor_tz)
                         slot_end_aware = slot_end_datetime.replace(tzinfo=doctor_tz)
 
-                        # Skip slots in the past
-                        if slot_start_aware <= timezone.now():
+                        # Skip past slots and current/immediate slots within lead time (outside testing)
+                        if slot_start_aware <= earliest_bookable:
                             current_time = slot_end_time
                             continue
 

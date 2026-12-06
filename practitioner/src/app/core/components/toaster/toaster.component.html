@@ -1,4 +1,4 @@
-<div class="toast toast-{{ toast.type }}">
+<div class="toast toast-{{ toast.type }}" [class.toast-priority]="toast.priority">
   <div class="toast-main">
     @if (toast.icon) {
       <div class="toast-icon-wrapper">
@@ -7,6 +7,9 @@
     }
 
     <div class="toast-content">
+      @if (toast.badge) {
+        <div class="toast-priority-badge">{{ toast.badge }}</div>
+      }
       @if (toast.title) {
         <div class="toast-title">{{ toast.title }}</div>
       }

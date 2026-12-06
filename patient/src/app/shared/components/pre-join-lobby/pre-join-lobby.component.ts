@@ -169,7 +169,7 @@ export class PreJoinLobbyComponent implements OnInit, OnDestroy {
       } else {
         this.cameraEnabled.set(false);
       }
-      if (devices.microphones.length > 0) {
+      if (devices.microphones.length > 0 && devices.microphones[0].deviceId) {
         this.selectedMicrophoneId = devices.microphones[0].deviceId;
       }
       // Only carry a speaker over to the call when the browser can actually
@@ -262,8 +262,11 @@ export class PreJoinLobbyComponent implements OnInit, OnDestroy {
     if (newState) {
       try {
         await this.mediaDeviceService.startAudioMonitor(this.selectedMicrophoneId || undefined);
-      } catch {
+      } catch (error) {
         this.microphoneEnabled.set(false);
+        if (error instanceof DOMException && error.name === 'NotAllowedError') {
+          this.permissionError.set(this.t.instant('preJoinLobby.permissionDenied'));
+        }
       }
     } else {
       this.mediaDeviceService.stopAudioMonitor();

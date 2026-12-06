@@ -20,6 +20,9 @@ export interface RequestAssignedData {
   consultationId: number;
   queueName: string;
   reasonName: string;
+  priority?: boolean;
+  isAnonymous?: boolean;
+  mode?: 'chat' | 'call';
 }
 
 const INCOMING_CALL_TOAST_ID = 'incoming-call';
@@ -178,19 +181,27 @@ export class IncomingCallService {
     this.playRingtone();
     this.showRequestSystemNotification(data);
 
+    const isPriority = !!(data.priority || data.isAnonymous);
     const subtitle = data.reasonName
       ? `${data.queueName} — ${data.reasonName}`
       : data.queueName;
+    const badge = isPriority
+      ? data.mode === 'call'
+        ? 'PRIORITY · ANONYMOUS CALL'
+        : 'PRIORITY · ANONYMOUS CHAT'
+      : undefined;
 
     this.toasterService.show(
-      'neutral',
+      isPriority ? 'warning' : 'neutral',
       this.t.instant('incomingCall.requestAssigned', { name: data.requesterName }),
       subtitle,
       {
         id: `${REQUEST_ASSIGNED_TOAST_ID}-${data.consultationId}`,
         delay: -1,
         closable: true,
-        icon: 'phone',
+        priority: isPriority,
+        badge,
+        icon: isPriority ? 'warning' : 'phone',
         actions: [
           {
             label: this.t.instant('incomingCall.takeOver'),
@@ -205,26 +216,21 @@ export class IncomingCallService {
     );
   }
 
-  private dismissRequest(consultationId: number): void {
+  dismissRequestToast(consultationId: number): void {
     this.stopRingtone();
     this.toasterService.dismiss(`${REQUEST_ASSIGNED_TOAST_ID}-${consultationId}`);
+  }
+
+  private dismissRequest(consultationId: number): void {
+    this.dismissRequestToast(consultationId);
   }
 
   private takeOverConsultation(consultationId: number): void {
     this.stopRingtone();
     this.toasterService.dismiss(`${REQUEST_ASSIGNED_TOAST_ID}-${consultationId}`);
 
-    const currentUser = this.userService.currentUserValue;
-    if (!currentUser) {
-      this.router.navigate([
-        `/${RoutePaths.USER}/${RoutePaths.CONSULTATIONS}`,
-        consultationId,
-      ]);
-      return;
-    }
-
     this.consultationService
-      .updateConsultation(consultationId, { owned_by_id: currentUser.pk })
+      .claimConsultation(consultationId)
       .subscribe({
         next: () => {
           this.router.navigate([

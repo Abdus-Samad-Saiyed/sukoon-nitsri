@@ -766,35 +766,6 @@ class UserConsultationsViewSet(viewsets.ReadOnlyModelViewSet):
             and consultation.created_by.is_practitioner
         ):
             practitioner = consultation.created_by
-        if practitioner is None and consultation.group_id:
-            membership = (
-                QueueMembership.objects.filter(
-                    queue_id=consultation.group_id,
-                    user__is_active=True,
-                    user__is_practitioner=True,
-                )
-                .select_related("user")
-                .order_by("id")
-                .first()
-            )
-            if membership:
-                practitioner = membership.user
-        if practitioner is None:
-            practitioner = (
-                User.objects.filter(
-                    is_practitioner=True, is_active=True, is_superuser=False
-                )
-                .order_by("id")
-                .first()
-            ) or (
-                User.objects.filter(is_practitioner=True, is_active=True)
-                .order_by("id")
-                .first()
-            )
-
-        if practitioner and consultation.owned_by_id is None:
-            consultation.owned_by = practitioner
-            consultation.save(update_fields=["owned_by"])
 
         if appointment is None:
             duration = int(
@@ -841,6 +812,16 @@ class UserConsultationsViewSet(viewsets.ReadOnlyModelViewSet):
                         "is_invited": False,
                     },
                 )
+
+        if consultation.owned_by_id is None and consultation.group_id:
+            from consultations.utils import send_priority_queue_prompt
+
+            send_priority_queue_prompt(
+                consultation,
+                reason_name=consultation.title or _("Call session"),
+                mode="call",
+                is_anonymous=consultation.temporary,
+            )
 
         return Response(
             {
@@ -1716,6 +1697,7 @@ class CustomOAuth2Client(OAuth2Client):
 class OpenIDView(SocialLoginView):
     """OpenID Connect login view with PKCE support"""
 
+    authentication_classes = []
     adapter_class = OpenIDAdapter
     serializer_class = SocialLoginSerializer
     client_class = CustomOAuth2Client
@@ -1895,6 +1877,7 @@ class AppConfigView(APIView):
 class LoginView(DjRestAuthLoginView):
     """Login endpoint controlled by disable_password_login constance setting for practitioners."""
 
+    authentication_classes = []
     throttle_classes = [LoginRateThrottle]
 
     def post(self, request, *args, **kwargs):
@@ -1955,6 +1938,7 @@ class PasswordChangeView(DjRestAuthPasswordChangeView):
 class PasswordResetView(DjRestAuthPasswordResetView):
     """Password reset endpoint controlled by DISABLE_PASSWORD_LOGIN setting for practitioners."""
 
+    authentication_classes = []
     throttle_classes = [PasswordResetRateThrottle]
 
     def post(self, request, *args, **kwargs):
@@ -1974,6 +1958,7 @@ class PasswordResetView(DjRestAuthPasswordResetView):
 class PasswordResetConfirmView(DjRestAuthPasswordResetConfirmView):
     """Password reset confirm endpoint controlled by DISABLE_PASSWORD_LOGIN setting for practitioners."""
 
+    authentication_classes = []
     throttle_classes = [PasswordResetConfirmRateThrottle]
 
     def post(self, request, *args, **kwargs):
@@ -2450,6 +2435,7 @@ class SendVerificationCodeView(APIView):
     """
 
     permission_classes = [AllowAny]
+    authentication_classes = []
     throttle_classes = [VerificationCodeRateThrottle, VerificationCodeIPRateThrottle]
 
     @extend_schema(

@@ -313,6 +313,9 @@ export interface RequestAssignedEvent {
     user_name: string;
     queue_name: string;
     reason_name: string;
+    priority?: boolean;
+    is_anonymous?: boolean;
+    mode?: 'chat' | 'call';
   };
 }
 

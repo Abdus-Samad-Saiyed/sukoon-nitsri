@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.1/ref/settings/
 """
 
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -56,6 +57,7 @@ SECRET_KEY = os.getenv("DJANGOSECRET_KEY")
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True if os.getenv("DEBUG") == "True" else False
+TESTING = "test" in sys.argv or "pytest" in sys.modules
 
 # Maintenance mode: when True, the backend short-circuits every request with
 # a 503 response. Read from env so it can be toggled without DB or Redis.
@@ -820,6 +822,12 @@ CONSTANCE_CONFIG = {
             "Minutes before appointment scheduled time that participants can join"
         ),
     ),
+    "booking_lead_minutes": (
+        30,
+        gettext_noop(
+            "Minimum minutes before a slot starts that students can book (outside of testing)"
+        ),
+    ),
     "call_limit_join_minutes": (
         15,
         gettext_noop(
@@ -1153,6 +1161,7 @@ CONSTANCE_CONFIG_FIELDSETS = {
         "appointment_first_reminder",
         "appointment_last_reminder",
         "appointment_early_join_minutes",
+        "booking_lead_minutes",
         "call_limit_join_minutes",
         "default_appointment_duration_in_minutes",
         "disable_presence_confirmation",

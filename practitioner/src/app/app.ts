@@ -86,7 +86,18 @@ export class App implements OnInit, OnDestroy {
           consultationId: event.consultation_id,
           queueName: event.data.queue_name,
           reasonName: event.data.reason_name,
+          priority: event.data.priority,
+          isAnonymous: event.data.is_anonymous,
+          mode: event.data.mode,
         });
+      });
+
+    this.userWsService.consultationEvent$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(event => {
+        if (event.state === 'request_claimed') {
+          this.incomingCallService.dismissRequestToast(event.consultation_id);
+        }
       });
   }
 

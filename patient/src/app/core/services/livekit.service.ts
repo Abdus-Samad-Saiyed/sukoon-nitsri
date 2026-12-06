@@ -71,6 +71,13 @@ export class LiveKitService implements OnDestroy {
   public error$: Observable<string> = this.errorSubject.asObservable();
   public removedByServer$: Observable<void> = this.removedByServerSubject.asObservable();
 
+  private normalizeDeviceId(deviceId?: string): string | undefined {
+    if (!deviceId || deviceId === 'default' || deviceId === 'communications') {
+      return undefined;
+    }
+    return deviceId;
+  }
+
   async connect(
     config: LiveKitConfig,
     options?: Partial<RoomOptions>,
@@ -83,6 +90,8 @@ export class LiveKitService implements OnDestroy {
     this.connectionStatusSubject.next('connecting');
 
     try {
+      const normalizedCamera = this.normalizeDeviceId(deviceIds?.camera);
+      const normalizedMic = this.normalizeDeviceId(deviceIds?.microphone);
       const roomOptions: RoomOptions = {
         adaptiveStream: true,
         dynacast: true,
@@ -97,12 +106,12 @@ export class LiveKitService implements OnDestroy {
         },
         videoCaptureDefaults: {
           resolution: { width: 1280, height: 720 },
-          ...(deviceIds?.camera
-            ? { deviceId: deviceIds.camera }
+          ...(normalizedCamera
+            ? { deviceId: normalizedCamera }
             : { facingMode: 'user' as const }),
         },
         audioCaptureDefaults: {
-          ...(deviceIds?.microphone ? { deviceId: deviceIds.microphone } : {}),
+          ...(normalizedMic ? { deviceId: normalizedMic } : {}),
         },
         ...options,
       };
@@ -113,6 +122,7 @@ export class LiveKitService implements OnDestroy {
       await this.room.connect(config.url, config.token, {
         autoSubscribe: true,
       });
+      void this.room.startAudio?.().catch(() => {});
 
       this.connectionStatusSubject.next('connected');
       this.updateParticipants();
@@ -310,8 +320,32 @@ export class LiveKitService implements OnDestroy {
 
     try {
       await this.room.localParticipant.setMicrophoneEnabled(enable);
+      if (enable) {
+        void this.room.startAudio?.().catch(() => {});
+      }
       this.updateLocalTrackStates();
     } catch (error) {
+      if (
+        enable &&
+        error instanceof Error &&
+        (error.name === 'OverconstrainedError' || error.name === 'NotFoundError')
+      ) {
+        try {
+          await this.room.localParticipant.setMicrophoneEnabled(true, {
+            deviceId: undefined,
+          });
+          void this.room.startAudio?.().catch(() => {});
+          this.updateLocalTrackStates();
+          return;
+        } catch (fallbackError) {
+          this.errorSubject.next(
+            fallbackError instanceof Error
+              ? fallbackError.message
+              : 'Failed to toggle microphone'
+          );
+          throw fallbackError;
+        }
+      }
       this.errorSubject.next(error instanceof Error ? error.message : 'Failed to toggle microphone');
       throw error;
     }

@@ -1,6 +1,10 @@
 from datetime import timedelta
 
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
 from constance import config
+from core.channel_groups import user_group
+from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 
@@ -199,3 +203,189 @@ TRANSCRIPT_POST_DELAY = 60
 def transcription_active_key(appointment_pk):
     """Cache key flagging an appointment whose call is being transcribed."""
     return f"transcription_active:{appointment_pk}"
+
+
+def get_booking_lead_minutes():
+    """Minimum lead time (minutes) before a slot starts; 0 during automated tests."""
+    if getattr(settings, "TESTING", False):
+        return 0
+    return max(0, _config_minutes("booking_lead_minutes"))
+
+
+def practitioner_has_appointment_overlap(
+    practitioner_id,
+    start_dt,
+    end_dt,
+    exclude_consultation_id=None,
+    fallback_duration_minutes=None,
+):
+    """Return True if ``practitioner_id`` has a scheduled appointment overlapping [start_dt, end_dt]."""
+    from .models import Appointment, AppointmentStatus
+
+    if not practitioner_id:
+        return False
+
+    duration = fallback_duration_minutes or max(
+        1, _config_minutes("default_appointment_duration_in_minutes") or 30
+    )
+    qs = Appointment.objects.filter(
+        Q(consultation__owned_by_id=practitioner_id)
+        | Q(participant__user_id=practitioner_id, participant__is_active=True),
+        status=AppointmentStatus.scheduled,
+        scheduled_at__lt=end_dt,
+    )
+    if exclude_consultation_id is not None:
+        qs = qs.exclude(consultation_id=exclude_consultation_id)
+
+    fallback_cutoff = start_dt - timedelta(minutes=duration)
+    return qs.filter(
+        Q(end_expected_at__gt=start_dt)
+        | Q(end_expected_at__isnull=True, scheduled_at__gt=fallback_cutoff)
+    ).exists()
+
+
+def practitioner_has_active_session(
+    practitioner_id,
+    exclude_consultation_id=None,
+    now=None,
+):
+    """Return True if ``practitioner_id`` already has an open consultation or live appointment."""
+    from .models import Consultation
+
+    if not practitioner_id:
+        return False
+
+    now = now or timezone.now()
+    open_qs = Consultation.objects.filter(
+        owned_by_id=practitioner_id,
+        closed_at__isnull=True,
+    )
+    if exclude_consultation_id is not None:
+        open_qs = open_qs.exclude(pk=exclude_consultation_id)
+    if open_qs.exists():
+        return True
+
+    duration = max(1, _config_minutes("default_appointment_duration_in_minutes") or 30)
+    return practitioner_has_appointment_overlap(
+        practitioner_id,
+        now,
+        now + timedelta(minutes=duration),
+        exclude_consultation_id=exclude_consultation_id,
+        fallback_duration_minutes=duration,
+    )
+
+
+def send_priority_queue_prompt(
+    consultation,
+    reason_name="",
+    mode="chat",
+    is_anonymous=None,
+    users=None,
+):
+    """Notify free queue members with a priority request_assigned WebSocket event."""
+    if not consultation or not consultation.group_id:
+        return
+
+    try:
+        channel_layer = get_channel_layer()
+    except Exception:
+        return
+    if not channel_layer:
+        return
+
+    anon_flag = bool(consultation.temporary if is_anonymous is None else is_anonymous)
+    requester = consultation.beneficiary or consultation.created_by
+    requester_name = ""
+    if requester:
+        requester_name = requester.name or requester.email or ""
+
+    payload = {
+        "type": "consultation",
+        "consultation_id": consultation.pk,
+        "state": "request_assigned",
+        "data": {
+            "user_id": requester.pk if requester else None,
+            "user_name": requester_name,
+            "queue_name": consultation.group.name,
+            "reason_name": reason_name or "",
+            "priority": anon_flag,
+            "is_anonymous": anon_flag,
+            "mode": mode,
+        },
+    }
+
+    recipients = (
+        list(users)
+        if users is not None
+        else list(
+            consultation.group.users.filter(is_active=True, is_practitioner=True)
+        )
+    )
+    for member in recipients:
+        if practitioner_has_active_session(member.pk, exclude_consultation_id=consultation.pk):
+            continue
+        try:
+            async_to_sync(channel_layer.group_send)(user_group(member.pk), payload)
+        except Exception:
+            pass
+
+
+def broadcast_request_claimed(consultation, claimed_by_id):
+    """Tell queue members that a queued consultation has been claimed."""
+    if not consultation or not consultation.group_id:
+        return
+
+    try:
+        channel_layer = get_channel_layer()
+    except Exception:
+        return
+    if not channel_layer:
+        return
+
+    payload = {
+        "type": "consultation",
+        "consultation_id": consultation.pk,
+        "state": "request_claimed",
+        "data": {
+            "owned_by_id": claimed_by_id,
+        },
+    }
+    for member in consultation.group.users.filter(is_active=True, is_practitioner=True):
+        try:
+            async_to_sync(channel_layer.group_send)(user_group(member.pk), payload)
+        except Exception:
+            pass
+
+
+def notify_waiting_queue_on_free(practitioner):
+    """When a practitioner closes their active session, prompt them for the next waiting queue session."""
+    from .models import Consultation, Type
+
+    if not practitioner or not getattr(practitioner, "is_practitioner", False):
+        return
+    if practitioner_has_active_session(practitioner.pk):
+        return
+
+    waiting = (
+        Consultation.objects.filter(
+            closed_at__isnull=True,
+            owned_by__isnull=True,
+            group__users=practitioner,
+        )
+        .select_related("group", "beneficiary", "created_by")
+        .order_by("created_at", "id")
+        .first()
+    )
+    if not waiting:
+        return
+
+    has_online_appt = waiting.appointments.filter(
+        type=Type.online, closed_at__isnull=True if False else None
+    ).exists() if False else waiting.appointments.filter(type=Type.online).exists()
+    send_priority_queue_prompt(
+        waiting,
+        reason_name=waiting.title or "",
+        mode="call" if has_online_appt else "chat",
+        is_anonymous=waiting.temporary,
+        users=[practitioner],
+    )

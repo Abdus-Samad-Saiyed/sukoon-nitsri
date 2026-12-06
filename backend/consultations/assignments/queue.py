@@ -1,7 +1,4 @@
-from asgiref.sync import async_to_sync
-from channels.layers import get_channel_layer
-from core.channel_groups import user_group
-
+from ..utils import send_priority_queue_prompt
 from . import BaseAssignmentHandler
 
 
@@ -34,35 +31,15 @@ class AssignmentHandler(BaseAssignmentHandler):
         self.request.consultation = consultation
         self.request.save()
 
-        self._notify_queue_members(consultation)
+        if not getattr(self.request, "_defer_queue_notify", False):
+            self._notify_queue_members(consultation)
 
     def _notify_queue_members(self, consultation):
-        """Push an `incoming request` WebSocket event to every member of the
-        queue so practitioners get a ringtone + toast and can pick it up.
+        """Push an `incoming request` WebSocket event to every free member of the
+        queue so practitioners get a ringtone + priority prompt and can pick it up.
         """
-        if not consultation.group:
-            return
-
-        channel_layer = get_channel_layer()
-        if not channel_layer:
-            return
-
-        requester = self.request.created_by
-        requester_name = ""
-        if requester:
-            requester_name = requester.name or requester.email or ""
-
-        payload = {
-            "type": "consultation",
-            "consultation_id": consultation.pk,
-            "state": "request_assigned",
-            "data": {
-                "user_id": requester.pk if requester else None,
-                "user_name": requester_name,
-                "queue_name": consultation.group.name,
-                "reason_name": self.request.reason.name if self.request.reason else "",
-            },
-        }
-
-        for user in consultation.group.users.all():
-            async_to_sync(channel_layer.group_send)(user_group(user.pk), payload)
+        send_priority_queue_prompt(
+            consultation,
+            reason_name=self.request.reason.name if self.request.reason else "",
+            mode="chat",
+        )

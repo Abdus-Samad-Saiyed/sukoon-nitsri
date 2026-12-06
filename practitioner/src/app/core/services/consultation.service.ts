@@ -95,6 +95,14 @@ export class ConsultationService {
     );
   }
 
+  claimConsultation(id: number): Observable<Consultation> {
+    return this.http.post<Consultation>(
+      `${this.apiUrl}/consultations/${id}/claim/`,
+      {},
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) }
+    );
+  }
+
   updateConsultationEncryption(
     id: number,
     envelopes: Partial<CreateConsultationRequest>,

@@ -13,6 +13,8 @@ export interface IToast {
   delay?: number;
   icon?: string;
   closable?: boolean;
+  priority?: boolean;
+  badge?: string;
   actions?: IToastAction[];
   trace?: string;
 }

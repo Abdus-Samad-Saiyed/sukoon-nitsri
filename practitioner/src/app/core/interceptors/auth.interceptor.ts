@@ -53,7 +53,16 @@ export const authInterceptor: HttpInterceptorFn = (
     return next(req);
   }
 
-  const token = auth.getToken();
+  const skipAuth =
+    req.url.includes('/auth/login/') ||
+    req.url.includes('/auth/token/') ||
+    req.url.includes('/auth/logout/') ||
+    req.url.includes('/auth/password/') ||
+    req.url.includes('/auth/openid/') ||
+    req.url.includes('/auth/send-verification-code/') ||
+    req.url.includes('/config/');
+
+  const token = skipAuth ? null : auth.getToken();
   const lang = translationService.currentLanguage();
   const authReq = addAuthHeaders(req, token, lang);
 
@@ -73,6 +82,7 @@ export const authInterceptor: HttpInterceptorFn = (
       }
 
       if (
+        !skipAuth &&
         error.status === 401 &&
         error.error?.code === 'token_not_valid' &&
         auth.getRefreshToken() &&

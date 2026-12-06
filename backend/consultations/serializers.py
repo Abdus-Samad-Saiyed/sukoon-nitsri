@@ -1562,9 +1562,21 @@ class RequestSerializer(CustomFieldsMixin, serializers.ModelSerializer):
         else:
             aware_dt = value.astimezone(ist_tz)
 
-        if aware_dt <= timezone.now():
+        now = timezone.now()
+        if aware_dt <= now:
             raise serializers.ValidationError(
                 _("Cannot book a time slot in the past.")
+            )
+
+        from .utils import get_booking_lead_minutes
+
+        lead_minutes = get_booking_lead_minutes()
+        if lead_minutes > 0 and aware_dt <= now + timedelta(minutes=lead_minutes):
+            raise serializers.ValidationError(
+                _(
+                    "Please choose an upcoming time slot at least %(minutes)d minutes from now so a counsellor has time to respond."
+                )
+                % {"minutes": lead_minutes}
             )
 
         return aware_dt

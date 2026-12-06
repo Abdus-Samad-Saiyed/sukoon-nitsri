@@ -156,19 +156,20 @@ class AssignmentHandler(BaseAssignmentHandler):
             ):
                 continue
 
-            # Check for conflicts with existing appointments
+            # Check for conflicts with existing appointments (owned consultations
+            # or active participant rosters)
             end_time = requested_datetime + timedelta(
                 minutes=self.request.reason.duration
             )
 
-            conflicts = Appointment.objects.filter(
-                consultation__owned_by=doctor,
-                scheduled_at__lt=end_time,
-                end_expected_at__gt=requested_datetime,
-                status=AppointmentStatus.scheduled,
-            ).exists()
+            from ..utils import practitioner_has_appointment_overlap
 
-            if not conflicts:
+            if not practitioner_has_appointment_overlap(
+                doctor.pk,
+                requested_datetime,
+                end_time,
+                fallback_duration_minutes=self.request.reason.duration,
+            ):
                 return True
 
         return False

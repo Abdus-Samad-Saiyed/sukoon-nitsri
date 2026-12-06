@@ -1,6 +1,21 @@
-@for (toast of toaster.toasts$ | async; track toast.id) {
-  <app-toaster
-    [toast]="toast"
-    (close)="toaster.dismiss($event)">
-  </app-toaster>
+@if ((priorityToasts$ | async); as priorityToasts) {
+  @if (priorityToasts.length > 0) {
+    <div class="priority-dropdown-stack" role="region" aria-label="Priority notifications">
+      @for (toast of priorityToasts; track toast.id) {
+        <app-toaster
+          [toast]="toast"
+          (close)="toaster.dismiss($event)">
+        </app-toaster>
+      }
+    </div>
+  }
 }
+
+<div class="regular-toast-stack">
+  @for (toast of regularToasts$ | async; track toast.id) {
+    <app-toaster
+      [toast]="toast"
+      (close)="toaster.dismiss($event)">
+    </app-toaster>
+  }
+</div>

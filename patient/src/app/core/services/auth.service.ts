@@ -19,6 +19,11 @@ import { StorageService } from './storage.service';
 import { TranslationService } from './translation.service';
 import { PendingActionService } from './pending-action.service';
 
+const ANON_SESSION_BOUND_KEY = 'sukoon_anon_session_bound';
+const ACCESS_TOKEN_KEY = 'access_token';
+const REFRESH_TOKEN_KEY = 'refresh_token';
+const ANON_META_KEY = 'sukoon_anon_meta';
+
 @Injectable({
   providedIn: 'root'
 })
@@ -41,18 +46,60 @@ export class AuthService {
     this.authReady = this.checkAuthStatus();
   }
 
+  private isSessionBoundAnonymous(): boolean {
+    try {
+      return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(ANON_SESSION_BOUND_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private setSessionBoundAnonymous(enabled: boolean): void {
+    try {
+      if (typeof sessionStorage === 'undefined') return;
+      if (enabled) {
+        sessionStorage.setItem(ANON_SESSION_BOUND_KEY, '1');
+      } else {
+        sessionStorage.removeItem(ANON_SESSION_BOUND_KEY);
+        sessionStorage.removeItem(ACCESS_TOKEN_KEY);
+        sessionStorage.removeItem(REFRESH_TOKEN_KEY);
+        sessionStorage.removeItem(ANON_META_KEY);
+      }
+    } catch {
+      // Ignore storage access errors in constrained WebViews
+    }
+  }
+
+  private async clearPersistentCredentials(): Promise<void> {
+    await this.storage.remove(ACCESS_TOKEN_KEY);
+    await this.storage.remove(REFRESH_TOKEN_KEY);
+    await this.storage.remove(ANON_META_KEY);
+  }
+
   private async checkAuthStatus(): Promise<void> {
-    const token = await this.storage.get('access_token');
+    const token = await this.getToken();
     if (token) {
       this.isAuthenticatedSubject.next(true);
       try {
-        await firstValueFrom(this.getCurrentUser());
+        const user = await firstValueFrom(this.getCurrentUser());
+        // Never allow an old persistent anonymous token to survive across browser sessions
+        if (user?.temporary && !this.isSessionBoundAnonymous()) {
+          await this.clearAllTokens();
+        }
       } catch {
-        this.isAuthenticatedSubject.next(false);
-        await this.storage.remove('access_token');
-        await this.storage.remove('refresh_token');
+        await this.clearAllTokens();
       }
+    } else {
+      // Ensure stale anonymous metadata cannot linger in persistent storage
+      await this.storage.remove(ANON_META_KEY);
     }
+  }
+
+  private async clearAllTokens(): Promise<void> {
+    this.setSessionBoundAnonymous(false);
+    await this.clearPersistentCredentials();
+    this.currentUserSubject.next(null);
+    this.isAuthenticatedSubject.next(false);
   }
 
   login(credentials: LoginRequest): Observable<LoginResponse> {
@@ -60,8 +107,9 @@ export class AuthService {
       .pipe(
         switchMap(async (response) => {
           if (response.access) {
-            await this.storage.set('access_token', response.access);
-            await this.storage.set('refresh_token', response.refresh);
+            this.setSessionBoundAnonymous(false);
+            await this.storage.set(ACCESS_TOKEN_KEY, response.access);
+            await this.storage.set(REFRESH_TOKEN_KEY, response.refresh);
             this.isAuthenticatedSubject.next(true);
             await firstValueFrom(this.getCurrentUser());
           }
@@ -145,6 +193,7 @@ export class AuthService {
     return this.http.post<AnonymousSessionResponse>(`${this.apiUrl}/auth/anonymous-session/`, data)
       .pipe(
         switchMap(async (response) => {
+          await this.storeTokens(response, true);
           await this.saveAnonymousSessionMeta({
             alias: response.alias,
             access_url: response.access_url,
@@ -152,27 +201,64 @@ export class AuthService {
             consultation_id: response.consultation_id,
             appointment_id: response.appointment_id,
           });
-          await this.storeTokens(response);
           return response;
         })
       );
   }
 
   async saveAnonymousSessionMeta(meta: AnonymousSessionMeta): Promise<void> {
-    await this.storage.set('sukoon_anon_meta', meta);
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(ANON_META_KEY, JSON.stringify(meta));
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    await this.storage.remove(ANON_META_KEY);
   }
 
   async getAnonymousSessionMeta(): Promise<AnonymousSessionMeta | null> {
-    return (await this.storage.get('sukoon_anon_meta')) || null;
+    if (!this.isSessionBoundAnonymous()) {
+      return null;
+    }
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        const raw = sessionStorage.getItem(ANON_META_KEY);
+        if (raw) {
+          return JSON.parse(raw) as AnonymousSessionMeta;
+        }
+      }
+    } catch {
+      return null;
+    }
+    return null;
   }
 
   /** Persist the tokens of any endpoint that signs the caller in. */
-  private async storeTokens(response: TokenAuthResponse): Promise<TokenAuthResponse> {
+  private async storeTokens(
+    response: TokenAuthResponse,
+    sessionBound = false
+  ): Promise<TokenAuthResponse> {
     if (response.access && response.refresh) {
-      await this.storage.set('access_token', response.access);
-      await this.storage.set('refresh_token', response.refresh);
+      if (sessionBound) {
+        this.setSessionBoundAnonymous(true);
+        sessionStorage.setItem(ACCESS_TOKEN_KEY, response.access);
+        sessionStorage.setItem(REFRESH_TOKEN_KEY, response.refresh);
+        await this.clearPersistentCredentials();
+      } else {
+        this.setSessionBoundAnonymous(false);
+        await this.storage.set(ACCESS_TOKEN_KEY, response.access);
+        await this.storage.set(REFRESH_TOKEN_KEY, response.refresh);
+      }
       this.isAuthenticatedSubject.next(true);
-      await firstValueFrom(this.getCurrentUser());
+      const user = await firstValueFrom(this.getCurrentUser());
+      // Any temporary account signed in via one-time link must also remain session-bound
+      if (user?.temporary && !sessionBound && typeof sessionStorage !== 'undefined') {
+        this.setSessionBoundAnonymous(true);
+        sessionStorage.setItem(ACCESS_TOKEN_KEY, response.access);
+        sessionStorage.setItem(REFRESH_TOKEN_KEY, response.refresh);
+        await this.clearPersistentCredentials();
+      }
     }
     return response;
   }
@@ -224,10 +310,11 @@ export class AuthService {
   async logout() {
     // A link followed but never opened must not resurface at the next login.
     this.pendingActionService.clear();
-    const refreshToken = await this.storage.get('refresh_token');
+    const refreshToken = await this.getRefreshToken();
 
     // Drop local credentials first so concurrent public requests never attach a
     // stale token while the blacklist request is in flight.
+    this.setSessionBoundAnonymous(false);
     await this.storage.clear();
     this.currentUserSubject.next(null);
     this.isAuthenticatedSubject.next(false);
@@ -244,15 +331,22 @@ export class AuthService {
   }
 
   async getToken(): Promise<string | null> {
-    return await this.storage.get('access_token');
+    if (this.isSessionBoundAnonymous()) {
+      return sessionStorage.getItem(ACCESS_TOKEN_KEY);
+    }
+    return await this.storage.get(ACCESS_TOKEN_KEY);
   }
 
   async getRefreshToken(): Promise<string | null> {
-    return await this.storage.get('refresh_token');
+    if (this.isSessionBoundAnonymous()) {
+      return sessionStorage.getItem(REFRESH_TOKEN_KEY);
+    }
+    return await this.storage.get(REFRESH_TOKEN_KEY);
   }
 
   refreshToken(): Observable<{ access: string }> {
-    return from(this.storage.get('refresh_token')).pipe(
+    const isAnonSession = this.isSessionBoundAnonymous();
+    return from(this.getRefreshToken()).pipe(
       switchMap(refresh => {
         if (!refresh) {
           throw new Error('No refresh token available');
@@ -261,7 +355,11 @@ export class AuthService {
       }),
       switchMap(async (response) => {
         if (response.access) {
-          await this.storage.set('access_token', response.access);
+          if (isAnonSession && typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem(ACCESS_TOKEN_KEY, response.access);
+          } else {
+            await this.storage.set(ACCESS_TOKEN_KEY, response.access);
+          }
         }
         return response;
       })

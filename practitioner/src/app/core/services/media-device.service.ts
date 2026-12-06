@@ -115,18 +115,45 @@ export class MediaDeviceService implements OnDestroy {
     }
   }
 
+  private normalizeDeviceId(deviceId?: string): string | undefined {
+    if (!deviceId || deviceId === 'default' || deviceId === 'communications') {
+      return undefined;
+    }
+    return deviceId;
+  }
+
   async startAudioMonitor(deviceId?: string): Promise<void> {
     this.stopAudioMonitor();
+    const normalizedId = this.normalizeDeviceId(deviceId);
     const constraints: MediaStreamConstraints = {
-      audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+      audio: normalizedId ? { deviceId: { exact: normalizedId } } : true,
     };
-    this.audioMonitorStream = await navigator.mediaDevices.getUserMedia(constraints);
-    this.audioContext = new AudioContext();
-    const source = this.audioContext.createMediaStreamSource(this.audioMonitorStream);
-    this.analyserNode = this.audioContext.createAnalyser();
-    this.analyserNode.fftSize = 256;
-    source.connect(this.analyserNode);
-    this.pollAudioLevel();
+    try {
+      this.audioMonitorStream = await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (error) {
+      if (
+        normalizedId &&
+        error instanceof DOMException &&
+        (error.name === 'OverconstrainedError' || error.name === 'NotFoundError')
+      ) {
+        this.audioMonitorStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } else {
+        throw error;
+      }
+    }
+    try {
+      this.audioContext = new AudioContext();
+      if (this.audioContext.state === 'suspended') {
+        void this.audioContext.resume().catch(() => {});
+      }
+      const source = this.audioContext.createMediaStreamSource(this.audioMonitorStream);
+      this.analyserNode = this.audioContext.createAnalyser();
+      this.analyserNode.fftSize = 256;
+      source.connect(this.analyserNode);
+      this.pollAudioLevel();
+    } catch {
+      // Keep mic active even if visualizer AudioContext cannot start before user gesture
+    }
   }
 
   private pollAudioLevel(): void {

@@ -29,6 +29,7 @@ import { ConsultationCryptoService } from '../../core/services/consultation-cryp
 import { EncryptionService } from '../../core/services/encryption.service';
 import { AuthService } from '../../core/services/auth.service';
 import { IncomingCallService } from '../../core/services/incoming-call.service';
+import { MediaDeviceService } from '../../core/services/media-device.service';
 import { ConsultationMessage, User } from '../../core/models/consultation.model';
 import { WebSocketState } from '../../core/models/websocket.model';
 import { MessageListComponent, Message, SendMessageData, EditMessageData, DeleteMessageData } from '../../shared/components/message-list/message-list';
@@ -107,6 +108,7 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
   private consultationIsEncrypted = false;
   private cryptoService = inject(ConsultationCryptoService);
   private encryptionService = inject(EncryptionService);
+  private mediaDeviceService = inject(MediaDeviceService);
 
   constructor(
     private route: ActivatedRoute,
@@ -462,6 +464,9 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
   }
 
   async onJoinFromLobby(settings: IPreJoinSettings): Promise<void> {
+    // Release any pre-join mic/camera preview streams immediately so mobile browsers
+    // do not keep the audio capture device busy when LiveKit publishes tracks.
+    this.mediaDeviceService.stopPreview();
     this.phase.set('connecting');
     this.isLoading = true;
     this.errorMessage = '';
@@ -505,7 +510,9 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
       try {
         await this.videoCallService.enableMicrophone(settings.microphoneEnabled);
       } catch {
-        // Microphone not available, continue without it
+        if (settings.microphoneEnabled) {
+          this.showToast(this.t.instant('videoConsultation.failedToggleMic'));
+        }
       }
 
       if (settings.backgroundBlurEnabled && settings.cameraEnabled) {
