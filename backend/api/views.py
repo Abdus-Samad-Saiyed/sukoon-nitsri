@@ -2,6 +2,7 @@ from datetime import timedelta
 import secrets
 from zoneinfo import ZoneInfo
 
+from constance import config
 from consultations.assignments import AssignmentManager
 from consultations.models import (
     Appointment,
