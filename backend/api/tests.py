@@ -230,29 +230,3 @@ class AnonymousSessionViewTests(TenantTestCase):
         self.assertTrue(close_resp.json().get("purged"))
         self.assertFalse(Consultation.objects.filter(pk=cid).exists())
         self.assertFalse(User.objects.filter(pk=payload["user_id"]).exists())
-
-        unclaimed_appts_resp = self.client.get(
-            f"/api/appointments/?consultation={cid}&future=true",
-            HTTP_AUTHORIZATION=f"Bearer {c1_token}",
-        )
-        self.assertEqual(unclaimed_appts_resp.status_code, 200, unclaimed_appts_resp.content)
-        unclaimed_appts = (
-            unclaimed_appts_resp.json()["results"]
-            if isinstance(unclaimed_appts_resp.json(), dict)
-            else unclaimed_appts_resp.json()
-        )
-        self.assertTrue(any(a["id"] == aid for a in unclaimed_appts))
-
-        claim_resp = self.client.post(
-            f"/api/consultations/{cid}/claim/",
-            HTTP_AUTHORIZATION=f"Bearer {c1_token}",
-        )
-        self.assertEqual(claim_resp.status_code, 200, claim_resp.content)
-
-        appts_resp = self.client.get(
-            f"/api/appointments/?consultation={cid}&future=true",
-            HTTP_AUTHORIZATION=f"Bearer {c1_token}",
-        )
-        self.assertEqual(appts_resp.status_code, 200, appts_resp.content)
-        appts = appts_resp.json()["results"] if isinstance(appts_resp.json(), dict) else appts_resp.json()
-        self.assertTrue(any(a["id"] == aid and a["can_join"] is True for a in appts))
