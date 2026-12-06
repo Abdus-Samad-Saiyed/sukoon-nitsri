@@ -13,7 +13,6 @@ import {
   ToastController,
 } from '@ionic/angular/standalone';
 import { Subject, firstValueFrom, takeUntil } from 'rxjs';
-import { TranslatePipe } from '@ngx-translate/core';
 import { AuthService } from '../../core/services/auth.service';
 import { DoctorService } from '../../core/services/doctor.service';
 import { Reason, Slot } from '../../core/models/consultation.model';
@@ -40,7 +39,6 @@ type AnonymousMode = 'immediate' | 'schedule';
     IonButton,
     IonIcon,
     IonSpinner,
-    TranslatePipe,
     AuthBrandingComponent,
     RoleSwitchComponent,
     PwaInstallPromptComponent,
@@ -82,7 +80,11 @@ export class AnonymousPage implements OnInit, OnDestroy {
   linkCopied = signal(false);
 
   ngOnInit(): void {
-    this.checkExistingAnonymousSession();
+    void this.initPage();
+  }
+
+  private async initPage(): Promise<void> {
+    await this.checkExistingAnonymousSession();
     this.loadReasons();
   }
 

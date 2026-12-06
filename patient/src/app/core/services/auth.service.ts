@@ -224,8 +224,14 @@ export class AuthService {
   async logout() {
     // A link followed but never opened must not resurface at the next login.
     this.pendingActionService.clear();
-    // Call backend to blacklist the refresh token
     const refreshToken = await this.storage.get('refresh_token');
+
+    // Drop local credentials first so concurrent public requests never attach a
+    // stale token while the blacklist request is in flight.
+    await this.storage.clear();
+    this.currentUserSubject.next(null);
+    this.isAuthenticatedSubject.next(false);
+
     if (refreshToken) {
       try {
         await firstValueFrom(
@@ -235,10 +241,6 @@ export class AuthService {
         // Ignore errors, we're logging out anyway
       }
     }
-
-    await this.storage.clear();
-    this.currentUserSubject.next(null);
-    this.isAuthenticatedSubject.next(false);
   }
 
   async getToken(): Promise<string | null> {

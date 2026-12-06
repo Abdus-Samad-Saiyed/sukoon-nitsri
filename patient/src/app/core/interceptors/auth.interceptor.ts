@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpRequest, HttpHandler, HttpEvent, HttpInterceptor, HttpErrorResponse } from '@angular/common/http';
+import { Router } from '@angular/router';
 import { Observable, throwError, from, BehaviorSubject } from 'rxjs';
 import { catchError, switchMap, filter, take } from 'rxjs/operators';
 import { AuthService } from '../services/auth.service';
@@ -12,6 +13,22 @@ import { DeeplinkService } from '../services/deeplink.service';
 let isRefreshing = false;
 const refreshTokenSubject = new BehaviorSubject<string | null>(null);
 
+const PUBLIC_ROUTE_SEGMENTS = [
+  '/login',
+  '/anonymous',
+  '/register',
+  '/forgot-password',
+  '/reset-password',
+  '/verify',
+  '/verify-invite',
+  '/confirm-presence',
+  '/confirm-visibility',
+  '/new-request',
+  '/app-required',
+  '/untrusted-instance',
+  '/instance-picker',
+];
+
 @Injectable()
 export class AuthInterceptor implements HttpInterceptor {
   constructor(
@@ -19,7 +36,8 @@ export class AuthInterceptor implements HttpInterceptor {
     private userWsService: UserWebSocketService,
     private translationService: TranslationService,
     private maintenanceService: MaintenanceService,
-    private navCtrl: NavController
+    private navCtrl: NavController,
+    private router: Router
   ) {}
 
   intercept(request: HttpRequest<any>, next: HttpHandler): Observable<HttpEvent<any>> {
@@ -38,7 +56,17 @@ export class AuthInterceptor implements HttpInterceptor {
       setHeaders: { 'Accept-Language': lang }
     });
 
-    const skipAuth = request.url.includes('/auth/token/') || request.url.includes('/auth/login/') || request.url.includes('/auth/send-verification-code/') || request.url.includes('/auth/verify/');
+    const skipAuth =
+      request.url.includes('/auth/token/') ||
+      request.url.includes('/auth/login/') ||
+      request.url.includes('/auth/logout/') ||
+      request.url.includes('/auth/send-verification-code/') ||
+      request.url.includes('/auth/verify/') ||
+      request.url.includes('/auth/anonymous-session/') ||
+      request.url.includes('/auth/registration/') ||
+      request.url.includes('/auth/password/') ||
+      request.url.includes('/config/') ||
+      request.url.includes('/identity/');
 
     return from(skipAuth ? Promise.resolve(null) : this.authService.getToken()).pipe(
       switchMap(token => {
@@ -127,10 +155,21 @@ export class AuthInterceptor implements HttpInterceptor {
     });
   }
 
+  private isOnPublicRoute(): boolean {
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+    const routerUrl = this.router.url || '';
+    return PUBLIC_ROUTE_SEGMENTS.some(
+      segment => routerUrl.startsWith(segment) || pathname.includes(segment)
+    );
+  }
+
   private forceLogout(): void {
+    const keepCurrentRoute = this.isOnPublicRoute();
     this.userWsService.disconnect();
     this.authService.logout().then(() => {
-      this.navCtrl.navigateRoot('/login');
+      if (!keepCurrentRoute) {
+        this.navCtrl.navigateRoot('/login');
+      }
     });
   }
 }

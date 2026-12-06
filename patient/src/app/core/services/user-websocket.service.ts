@@ -34,7 +34,7 @@ export class UserWebSocketService implements OnDestroy {
   private isRefreshing = false;
   private isSilentReconnecting = false;
   private wasConnected = false;
-  private intentionalDisconnect = false;
+  private intentionalDisconnect = true;
 
   // Filtered connection state that hides transient disconnections during silent reconnect
   private effectiveStateSubject = new BehaviorSubject<WebSocketState>(WebSocketState.DISCONNECTED);
