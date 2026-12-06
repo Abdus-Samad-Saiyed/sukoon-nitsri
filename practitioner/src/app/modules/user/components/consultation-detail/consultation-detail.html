@@ -56,35 +56,17 @@
                   (buttonClick)="saveConsultationChanges()">
                 </app-button>
                 } @else {
-                @if (!consultation()?.closed_at && !activeCallService.hasActiveCall) {
-                  @if (!consultation()?.owned_by) {
-                    <app-button
-                      [text]="activeOnlineAppointment() ? ('consultationDetail.acceptAndJoinCall' | translate) : ('consultationDetail.acceptSession' | translate)"
-                      [leftIcon]="activeOnlineAppointment() ? 'video' : 'check'"
-                      [style]="ButtonStyleEnum.primary"
-                      [size]="ButtonSizeEnum.small"
-                      [loading]="isClaimingSession()"
-                      [disabled]="isClaimingSession()"
-                      (buttonClick)="claimAndJoinCall()">
-                    </app-button>
-                  } @else if (activeOnlineAppointment()?.can_join !== false && activeOnlineAppointment()) {
-                    <app-button
-                      [text]="'consultationDetail.joinCall' | translate"
-                      leftIcon="video"
-                      [style]="ButtonStyleEnum.primary"
-                      [size]="ButtonSizeEnum.small"
-                      (buttonClick)="joinCallAction()">
-                    </app-button>
-                  }
+                @if (!consultation()?.closed_at && !activeCallService.hasActiveCall && activeOnlineAppointment() && activeOnlineAppointment()?.can_join !== false) {
+                  <app-button
+                    [text]="'consultationDetail.joinCall' | translate"
+                    leftIcon="video"
+                    [style]="ButtonStyleEnum.primary"
+                    [size]="ButtonSizeEnum.small"
+                    (buttonClick)="joinCallAction()">
+                  </app-button>
                 }
-                <app-button
-                  [text]="'consultationDetail.edit' | translate"
-                  leftIcon="edit"
-                  [style]="ButtonStyleEnum.stroke"
-                  [size]="ButtonSizeEnum.small"
-                  (buttonClick)="editConsultation()">
-                </app-button>
 
+                @if (!consultation()?.temporary) {
                 <app-button
                   [text]="'consultationDetail.exportPdf' | translate"
                   leftIcon="report"
@@ -94,6 +76,7 @@
                   [disabled]="isExportingPdf()"
                   (buttonClick)="exportPdf()">
                 </app-button>
+                }
 
                 @if (!consultation()?.closed_at) {
                 <app-button
@@ -104,7 +87,7 @@
                   [size]="ButtonSizeEnum.small"
                   (buttonClick)="closeConsultation()">
                 </app-button>
-                } @else if (consultation()?.closed_at) {
+                } @else if (consultation()?.closed_at && !consultation()?.temporary) {
                 <app-button
                   [text]="'consultationDetail.reopenConsultation' | translate"
                   leftIcon="check"
@@ -317,17 +300,6 @@
                   }
                 </div>
               </div>
-              @if (hasBeneficiaryManualLink()) {
-                <div class="beneficiary-manual-link">
-                  <app-button
-                    leftIcon="link"
-                    [text]="'consultationDetail.copyAccessLink' | translate"
-                    [size]="ButtonSizeEnum.small"
-                    [style]="ButtonStyleEnum.stroke"
-                    (buttonClick)="openBeneficiaryLinkModal()">
-                  </app-button>
-                </div>
-              }
               } @else {
               <span class="info-placeholder">{{ 'consultationDetail.noPatient' | translate }}</span>
               }
@@ -406,23 +378,6 @@
               </div>
               } @else {
               <span class="info-placeholder">{{ 'consultationDetail.noPractitioner' | translate }}</span>
-              @if (!consultation()?.closed_at) {
-              <button class="info-action" type="button" (click)="editConsultation()">
-                {{ 'consultationDetail.assignPractitioner' | translate }}
-              </button>
-              }
-              }
-            </div>
-
-            <div class="info-item">
-              <span class="info-label"
-                >{{ 'consultationDetail.queue' | translate }}</span
-              >
-              @if (consultation()?.group) {
-              <span class="info-value">{{ consultation()!.group!.name }}</span>
-              } @else {
-              <span class="info-placeholder">—</span>
-              <span class="info-sub">{{ 'consultationDetail.notProvided' | translate }}</span>
               }
             </div>
 
@@ -442,7 +397,7 @@
         <app-appointment-panel
           #appointmentPanel
           [source]="{ kind: 'consultation', consultationId: consultationId }"
-          [canCreate]="!consultation()?.closed_at && !consultation()?.temporary"
+          [canCreate]="false"
           [locked]="!!consultation()?.closed_at"
           [currentUser]="currentUser()"
           [initialTimeFilter]="appointmentInitialFilter()"
@@ -451,77 +406,13 @@
           (changed)="markAppointmentAsLocallyModified($event.id)"
           (loaded)="onAppointmentsLoaded($event)">
         </app-appointment-panel>
-
-        <div class="reminders-section">
-          <div class="section-header">
-            <div class="section-title-row">
-              <h3 class="section-title">
-                {{ 'reminders.title' | translate }}
-              </h3>
-              <span class="section-count">
-                {{ 'reminders.summary' | translate: { count:
-                reminderTotalCount() } }}
-              </span>
-              @if (!consultation()?.closed_at && !consultation()?.temporary) {
-              <app-button
-                class="section-cta"
-                [text]="'reminders.newReminder' | translate"
-                leftIcon="plus"
-                [size]="ButtonSizeEnum.small"
-                [style]="reminders().length > 0 ? ButtonStyleEnum.stroke : ButtonStyleEnum.primary"
-                (buttonClick)="openCreateReminderModal()">
-              </app-button>
-              }
-            </div>
-          </div>
-
-          @if (isLoadingReminders()) {
-          <div class="loading-container small">
-            <app-loader></app-loader>
-            <span class="loading-text"
-              >{{ 'reminders.loading' | translate }}</span
-            >
-          </div>
-          } @else if (reminders().length === 0) {
-          <div class="empty-state">
-            <app-svg
-              src="bell"
-              [svgStyle]="{'width.px': 48, 'height.px': 48, 'opacity': 0.3}"></app-svg>
-            <span class="empty-title"
-              >{{ 'reminders.noReminders' | translate }}</span
-            >
-          </div>
-          } @else {
-          <div class="reminders-list">
-            @for (reminder of reminders(); track reminder.id) {
-            <app-reminder-card
-              [reminder]="reminder"
-              [showActions]="!consultation()?.closed_at"
-              (edit)="openEditReminderModal($event)"
-              (delete)="deleteReminder($event)">
-            </app-reminder-card>
-            } @if (hasMoreReminders()) {
-            <div class="load-more-container">
-              <app-button
-                [text]="'consultationDetail.viewMore' | translate"
-                [style]="ButtonStyleEnum.text"
-                [size]="ButtonSizeEnum.medium"
-                [loading]="isLoadingMoreReminders()"
-                [disabled]="isLoadingMoreReminders()"
-                (buttonClick)="loadMoreReminders()">
-              </app-button>
-            </div>
-            }
-          </div>
-          }
-        </div>
       </div>
 
       <div class="messages-sidebar">
         <app-message-list
           [messages]="messages()"
           [isConnected]="true"
-          [hasHeaderAction]="!!consultation()?.beneficiary && !consultation()?.closed_at && !activeCallService.hasActiveCall"
+          [hasHeaderAction]="!!activeOnlineAppointment() && activeOnlineAppointment()?.can_join !== false && !consultation()?.closed_at && !activeCallService.hasActiveCall"
           [isLoadingMore]="isLoadingMore()"
           [hasMore]="hasMore()"
           [unreadSeparatorTimestamp]="unreadSeparatorTimestamp()"
@@ -529,16 +420,14 @@
           (editMessage)="onEditMessage($event)"
           (deleteMessage)="onDeleteMessage($event)"
           (loadMore)="onLoadMore()">
-          @if (consultation()?.beneficiary) {
+          @if (activeOnlineAppointment()) {
           <app-button
             messageListHeaderAction
-            [text]="activeOnlineAppointment() ? ('consultationDetail.joinCall' | translate) : ('consultationDetail.callBeneficiary' | translate)"
-            [leftIcon]="activeOnlineAppointment() ? 'video' : 'phone'"
+            [text]="'consultationDetail.joinCall' | translate"
+            leftIcon="video"
             [style]="ButtonStyleEnum.primary"
             [size]="ButtonSizeEnum.small"
-            [loading]="isCallingBeneficiary() || isClaimingSession()"
-            [disabled]="isCallingBeneficiary() || isClaimingSession() || (!activeOnlineAppointment() && !consultation()?.beneficiary?.is_online)"
-            (buttonClick)="callBeneficiary()">
+            (buttonClick)="joinCallAction()">
           </app-button>
           }
         </app-message-list>
@@ -611,6 +500,7 @@
     (closed)="showCloseConsultationModal.set(false)">
     <div class="close-consultation-modal-content">
       <p class="close-consultation-message">{{ closeConsultationMessage() }}</p>
+      @if (!consultation()?.temporary) {
       <div class="form-group">
         <app-textarea
           [label]="'consultationForm.notes' | translate"
@@ -622,6 +512,7 @@
           {{ 'consultationForm.notesHelperText' | translate }}
         </span>
       </div>
+      }
     </div>
     <div modal-footer class="close-consultation-modal-footer">
       <app-button

@@ -289,6 +289,15 @@ export interface AppointmentUpdatedEvent {
   };
 }
 
+export interface CallRequestEvent {
+  event?: 'call_request';
+  consultation_id: number;
+  appointment_id?: number | null;
+  caller_id: number;
+  caller_name: string;
+  is_anonymous?: boolean;
+}
+
 export interface UserOnlineStatusEvent {
   event: 'user';
   user_id: number;

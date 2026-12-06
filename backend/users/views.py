@@ -586,9 +586,7 @@ class UserConsultationsViewSet(viewsets.ReadOnlyModelViewSet):
                         appointments__participant__is_consultation_visible=True,
                     )
                 )
-                # A consultation stays visible to the patient until it is
-                # closed (manually or by the optional auto-close task); the
-                # state of its appointments no longer hides it.
+                # No follow-up history kept for closed anonymous sessions
                 .filter(closed_at__isnull=True)
                 .distinct()
             )
@@ -601,7 +599,41 @@ class UserConsultationsViewSet(viewsets.ReadOnlyModelViewSet):
                     appointments__participant__is_consultation_visible=True,
                 )
             ).distinct()
+        if getattr(user, "temporary", False):
+            qs = qs.filter(closed_at__isnull=True)
         return annotate_unread_count(qs, user)
+
+    @action(detail=True, methods=["post"])
+    def close(self, request, pk=None):
+        """Allow a student (or anonymous guest) to end their session cleanly."""
+        from consultations.models import AppointmentStatus
+        from consultations.utils import (
+            is_anonymous_consultation,
+            purge_anonymous_user_data,
+        )
+
+        consultation = self.get_object()
+        now = timezone.now()
+        consultation.appointments.filter(
+            status=AppointmentStatus.scheduled,
+        ).update(status=AppointmentStatus.completed, end_expected_at=now)
+
+        if is_anonymous_consultation(consultation):
+            cid = consultation.pk
+            purge_anonymous_user_data(consultation=consultation)
+            return Response(
+                {
+                    "id": cid,
+                    "closed_at": now.isoformat(),
+                    "purged": True,
+                }
+            )
+
+        if consultation.closed_at is None:
+            consultation.closed_at = now
+            consultation.save(update_fields=["closed_at"])
+        serializer = self.get_serializer(consultation)
+        return Response(serializer.data)
 
     @extend_schema(
         responses={
@@ -813,7 +845,24 @@ class UserConsultationsViewSet(viewsets.ReadOnlyModelViewSet):
                     },
                 )
 
-        if consultation.owned_by_id is None and consultation.group_id:
+        if practitioner and practitioner.pk != request.user.pk:
+            channel_layer = get_channel_layer()
+            caller_name = (
+                f"{request.user.first_name} {request.user.last_name}".strip()
+                or "Anonymous"
+            )
+            async_to_sync(channel_layer.group_send)(
+                user_group(practitioner.pk),
+                {
+                    "type": "call_request",
+                    "consultation_id": consultation.pk,
+                    "appointment_id": appointment.pk,
+                    "caller_id": request.user.pk,
+                    "caller_name": caller_name,
+                    "is_anonymous": bool(getattr(request.user, "temporary", False) or consultation.temporary),
+                },
+            )
+        elif consultation.owned_by_id is None and consultation.group_id:
             from consultations.utils import send_priority_queue_prompt
 
             send_priority_queue_prompt(
@@ -1377,7 +1426,7 @@ class ManagedUserViewSetMixin:
 
     def _filter_patients(self, base_queryset, current_user):
         """Filter patients based on PATIENT_VISIBILITY setting."""
-        qs = base_queryset.filter(is_practitioner=False)
+        qs = base_queryset.filter(is_practitioner=False, temporary=False)
         visibility = config.patient_visibility
 
         if not visibility or visibility == "all":

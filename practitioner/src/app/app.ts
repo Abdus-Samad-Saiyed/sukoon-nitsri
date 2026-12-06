@@ -78,6 +78,18 @@ export class App implements OnInit, OnDestroy {
         });
       });
 
+    this.userWsService.callRequest$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(event => {
+        if (event.appointment_id) {
+          this.incomingCallService.showIncomingCall({
+            callerName: event.caller_name,
+            appointmentId: event.appointment_id,
+            consultationId: event.consultation_id,
+          });
+        }
+      });
+
     this.userWsService.requestAssigned$
       .pipe(takeUntil(this.destroy$))
       .subscribe(event => {

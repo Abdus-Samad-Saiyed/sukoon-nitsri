@@ -415,8 +415,10 @@ class WebsocketConsumer(UserOnlineStatusMixin, AsyncJsonWebsocketConsumer):
             {
                 "event": "call_request",
                 "consultation_id": event["consultation_id"],
+                "appointment_id": event.get("appointment_id"),
                 "caller_id": event["caller_id"],
                 "caller_name": event["caller_name"],
+                "is_anonymous": event.get("is_anonymous", False),
             }
         )
 

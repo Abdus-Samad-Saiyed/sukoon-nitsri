@@ -126,8 +126,12 @@ export class PreJoinLobby implements OnInit, OnDestroy {
       // Try audio monitor separately
       try {
         await this.mediaDeviceService.startAudioMonitor();
-      } catch {
+      } catch (micError) {
         this.microphoneEnabled.set(false);
+        if (micError instanceof DOMException && micError.name === 'NotAllowedError') {
+          this.permissionDenied.set(true);
+          this.permissionError.set(this.t.instant('preJoinLobby.permissionDenied'));
+        }
       }
 
       const devices = await this.mediaDeviceService.enumerateDevices();
@@ -277,7 +281,8 @@ export class PreJoinLobby implements OnInit, OnDestroy {
     this.close.emit();
   }
 
-  onJoin(): void {
+  async onJoin(): Promise<void> {
+    await this.mediaDeviceService.stopPreviewAsync();
     this.join.emit({
       cameraEnabled: this.cameraEnabled(),
       microphoneEnabled: this.microphoneEnabled(),
@@ -288,7 +293,8 @@ export class PreJoinLobby implements OnInit, OnDestroy {
     });
   }
 
-  onJoinAudioOnly(): void {
+  async onJoinAudioOnly(): Promise<void> {
+    await this.mediaDeviceService.stopPreviewAsync();
     this.join.emit({
       cameraEnabled: false,
       microphoneEnabled: true,

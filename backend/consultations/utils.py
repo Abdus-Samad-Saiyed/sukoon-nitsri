@@ -401,3 +401,106 @@ def notify_waiting_queue_on_free(practitioner):
         is_anonymous=waiting.temporary,
         users=[practitioner],
     )
+
+
+def is_anonymous_consultation(consultation):
+    """Return True when ``consultation`` belongs to a temporary/anonymous user."""
+    if not consultation:
+        return False
+    if getattr(consultation, "temporary", False):
+        return True
+    beneficiary = getattr(consultation, "beneficiary", None)
+    creator = getattr(consultation, "created_by", None)
+    return bool(
+        (beneficiary and getattr(beneficiary, "temporary", False))
+        or (creator and getattr(creator, "temporary", False))
+    )
+
+
+def purge_anonymous_user_data(user=None, consultation=None):
+    """Erase all consultations, messages, appointments, requests, and the temporary user.
+
+    Also tears down any pinned LiveKit room before deleting database rows so
+    in-progress calls disconnect cleanly and leave no stored logs or history.
+    """
+    from django.contrib.contenttypes.models import ContentType
+    from django.db import transaction
+    from messaging.models import Message as NotificationMessage
+    from users.models import WebPushSubscription
+
+    from .models import Appointment, Consultation, Participant, Request
+    from .signals import _eject_and_release_room
+
+    if user is None and consultation is not None:
+        beneficiary = getattr(consultation, "beneficiary", None)
+        creator = getattr(consultation, "created_by", None)
+        if beneficiary and getattr(beneficiary, "temporary", False):
+            user = beneficiary
+        elif creator and getattr(creator, "temporary", False):
+            user = creator
+
+    if user is not None and not getattr(user, "temporary", False):
+        user = None
+
+    with transaction.atomic():
+        if user is not None:
+            consultations_qs = Consultation.objects.filter(
+                Q(beneficiary=user) | Q(created_by=user)
+            ).distinct()
+        elif consultation is not None and getattr(consultation, "temporary", False):
+            consultations_qs = Consultation.objects.filter(pk=consultation.pk)
+        else:
+            return
+
+        consultation_list = list(consultations_qs.prefetch_related("appointments"))
+        consultation_ids = [c.pk for c in consultation_list]
+        appointment_ids = []
+        for item in consultation_list:
+            _eject_and_release_room(item.room_uuid)
+            for appt in item.appointments.all():
+                appointment_ids.append(appt.pk)
+                _eject_and_release_room(appt.room_uuid)
+
+        request_ids = list(
+            Request.objects.filter(
+                Q(consultation_id__in=consultation_ids)
+                | (Q(created_by=user) | Q(beneficiary=user) if user else Q(pk__in=[]))
+            ).values_list("pk", flat=True)
+        )
+
+        # Delete audit/notification message logs tied to erased objects
+        ct_filters = Q()
+        if consultation_ids:
+            ct_filters |= Q(
+                content_type=ContentType.objects.get_for_model(Consultation),
+                object_id__in=consultation_ids,
+            )
+        if appointment_ids:
+            ct_filters |= Q(
+                content_type=ContentType.objects.get_for_model(Appointment),
+                object_id__in=appointment_ids,
+            )
+        if request_ids:
+            ct_filters |= Q(
+                content_type=ContentType.objects.get_for_model(Request),
+                object_id__in=request_ids,
+            )
+        if user is not None:
+            ct_filters |= Q(
+                content_type=ContentType.objects.get_for_model(user),
+                object_id=user.pk,
+            )
+            if user.email:
+                ct_filters |= Q(recipient_email=user.email)
+        if ct_filters:
+            NotificationMessage.objects.filter(ct_filters).delete()
+
+        if consultation_ids:
+            Consultation.objects.filter(pk__in=consultation_ids).delete()
+        if request_ids:
+            Request.objects.filter(pk__in=request_ids).delete()
+
+        if user is not None:
+            Participant.objects.filter(user=user).delete()
+            WebPushSubscription.objects.filter(user=user).delete()
+            user.delete()

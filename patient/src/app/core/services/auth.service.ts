@@ -310,24 +310,28 @@ export class AuthService {
   async logout() {
     // A link followed but never opened must not resurface at the next login.
     this.pendingActionService.clear();
+    const accessToken = await this.getToken();
     const refreshToken = await this.getRefreshToken();
+    const wasAnonymous = !!this.currentUserValue?.temporary;
 
-    // Drop local credentials first so concurrent public requests never attach a
-    // stale token while the blacklist request is in flight.
-    this.setSessionBoundAnonymous(false);
-    await this.storage.clear();
-    this.currentUserSubject.next(null);
-    this.isAuthenticatedSubject.next(false);
-
-    if (refreshToken) {
+    if (refreshToken || (wasAnonymous && accessToken)) {
       try {
         await firstValueFrom(
-          this.http.post(`${this.apiUrl}/auth/logout/`, { refresh: refreshToken })
+          this.http.post(
+            `${this.apiUrl}/auth/logout/`,
+            refreshToken ? { refresh: refreshToken } : {},
+            accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {},
+          )
         );
       } catch {
         // Ignore errors, we're logging out anyway
       }
     }
+
+    this.setSessionBoundAnonymous(false);
+    await this.storage.clear();
+    this.currentUserSubject.next(null);
+    this.isAuthenticatedSubject.next(false);
   }
 
   async getToken(): Promise<string | null> {

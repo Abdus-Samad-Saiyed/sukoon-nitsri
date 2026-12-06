@@ -11,6 +11,11 @@
   }
 
   @if (phase() === 'in-call') {
+    @if (audioPlaybackBlocked()) {
+      <button type="button" class="audio-unlock-banner" (click)="unlockAudio()">
+        <span>Click to enable call audio</span>
+      </button>
+    }
     @if (errorMessage && connectionStatus === 'failed') {
       <div class="error-overlay">
         <app-svg src="error" [svgStyle]="{'width.px': 48, 'height.px': 48}" class="error-icon"></app-svg>

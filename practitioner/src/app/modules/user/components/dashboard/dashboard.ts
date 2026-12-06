@@ -45,7 +45,6 @@ import { PwaInstallPrompt } from '../../../../shared/components/pwa-install-prom
     Svg,
     Loader,
     Badge,
-    ConsultationRowItem,
     TranslatePipe,
     LocalDatePipe,
     PwaInstallPrompt,

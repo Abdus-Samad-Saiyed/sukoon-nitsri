@@ -49,8 +49,8 @@ export class MediaDeviceService implements OnDestroy {
     this.stopVideoPreview();
     const constraints: MediaStreamConstraints = {
       video: deviceId
-        ? { deviceId: { exact: deviceId } }
-        : { facingMode: { ideal: 'user' } },
+        ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        : { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 720 } },
     };
     const sourceStream = await navigator.mediaDevices.getUserMedia(constraints);
     const sourceTrack = sourceStream.getVideoTracks()[0];
@@ -174,18 +174,27 @@ export class MediaDeviceService implements OnDestroy {
   }
 
   stopAudioMonitor(): void {
+    void this.stopAudioMonitorAsync();
+  }
+
+  async stopAudioMonitorAsync(): Promise<void> {
     if (this.animationFrameId !== null) {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = null;
     }
-    if (this.audioContext) {
-      this.audioContext.close();
-      this.audioContext = null;
-    }
-    this.analyserNode = null;
+    // Release hardware microphone tracks before closing AudioContext so Android
+    // releases exclusive audio capture before LiveKit opens its call track.
     if (this.audioMonitorStream) {
       this.audioMonitorStream.getTracks().forEach(t => t.stop());
       this.audioMonitorStream = null;
+    }
+    this.analyserNode = null;
+    if (this.audioContext) {
+      const ctx = this.audioContext;
+      this.audioContext = null;
+      if (ctx.state !== 'closed') {
+        await ctx.close().catch(() => {});
+      }
     }
     this.audioLevelSubject.next(0);
   }
@@ -198,6 +207,12 @@ export class MediaDeviceService implements OnDestroy {
     this.stopVideoPreview();
     this.previewBackgroundBlurEnabled = false;
     this.stopAudioMonitor();
+  }
+
+  async stopPreviewAsync(): Promise<void> {
+    this.stopVideoPreview();
+    this.previewBackgroundBlurEnabled = false;
+    await this.stopAudioMonitorAsync();
   }
 
   getPreviewStream(): MediaStream | null {

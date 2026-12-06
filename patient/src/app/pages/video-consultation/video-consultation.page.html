@@ -15,6 +15,12 @@
     }
 
     @if (phase() === 'in-call') {
+      @if (audioPlaybackBlocked()) {
+        <button type="button" class="audio-unlock-banner" (click)="unlockAudio()">
+          <ion-icon name="volume-high-outline" aria-hidden="true"></ion-icon>
+          <span>Tap to enable sound</span>
+        </button>
+      }
       <div class="video-grid" #participantsContainer [attr.data-count]="getTotalTileCount()" [class.has-screenshare]="hasActiveScreenShare()">
         <div class="video-tile local-tile" [class.camera-off]="!isCameraEnabled">
           <video #localVideo autoplay playsinline muted class="tile-video" [appMediaTrack]="localVideoTrack" [trackMuted]="true" [class.hidden]="!isCameraEnabled"></video>

@@ -132,9 +132,9 @@ SUKOON_DEFAULT_REASONS = [
     {
         "name": "Chat session",
         "duration": 30,
-        "assignment_method": "queue",
-        "skip_doctor_selection": True,
-        "uses_queue": True,
+        "assignment_method": "appointment",
+        "skip_doctor_selection": False,
+        "uses_queue": False,
     },
 ]
 

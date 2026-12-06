@@ -16,22 +16,16 @@
           <ion-icon name="shield-checkmark-outline" aria-hidden="true"></ion-icon>
           <div>
             <strong>Anonymous Session ({{ currentUser()!.first_name }})</strong>
-            @if (anonMeta()?.access_url) {
-              <p>Bookmark or copy your private return link to rejoin this session later.</p>
-            } @else {
-              <p>No email or campus identity is linked to this session.</p>
-            }
+            <p>Private temporary session. Messages and logs are erased when you end this session.</p>
           </div>
         </div>
-        @if (anonMeta()?.access_url) {
-          <button type="button" class="anon-copy-btn" (click)="copyAnonReturnLink()">
-            <ion-icon [name]="anonLinkCopied() ? 'checkmark-outline' : 'clipboard-outline'" aria-hidden="true"></ion-icon>
-            <span>{{ anonLinkCopied() ? 'Link Copied' : 'Copy Return Link' }}</span>
-          </button>
-        }
+        <button type="button" class="anon-copy-btn" (click)="endAnonymousSession()">
+          <ion-icon name="close-outline" aria-hidden="true"></ion-icon>
+          <span>End Session</span>
+        </button>
       </div>
     }
-    @if (hasReasons()) {
+    @if (hasReasons() && !currentUser()?.temporary) {
       <div class="new-request-action">
         <button class="card-btn card-btn-outline" (click)="goToNewRequest()">
           <ion-icon name="add-outline" aria-hidden="true"></ion-icon>

@@ -492,8 +492,13 @@ def auto_close_temporary_consultations():
                     consultation, join_limit, default_duration
                 )
                 if now >= expires_at + close_threshold:
-                    consultation.closed_at = now
-                    consultation.save(update_fields=["closed_at"])
+                    from .utils import is_anonymous_consultation, purge_anonymous_user_data
+
+                    if is_anonymous_consultation(consultation):
+                        purge_anonymous_user_data(consultation=consultation)
+                    else:
+                        consultation.closed_at = now
+                        consultation.save(update_fields=["closed_at"])
                     closed += 1
 
             if closed:

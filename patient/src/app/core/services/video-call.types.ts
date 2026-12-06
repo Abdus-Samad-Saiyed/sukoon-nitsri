@@ -96,9 +96,11 @@ export interface VideoCallImpl {
    * reconnect.
    */
   removedByServer$: Observable<void>;
+  audioPlaybackBlocked$?: Observable<boolean>;
 
   connect(config: VideoCallConfig, deviceIds?: VideoCallDeviceIds): Promise<void>;
   disconnect(): Promise<void>;
+  startAudio?(): Promise<void>;
   enableCamera(enable: boolean): Promise<void>;
   enableMicrophone(enable: boolean): Promise<void>;
   toggleCamera(): Promise<void>;

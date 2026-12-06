@@ -136,6 +136,7 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
   private latestSeenTs = 0;
   showCaptions = signal(false);
   captionLines = signal<CaptionEntry[]>([]);
+  audioPlaybackBlocked = signal(false);
   phase = signal<'lobby' | 'connecting' | 'in-call'>('lobby');
 
   private captionEntryId = 0;
@@ -303,6 +304,13 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
       .subscribe(track => {
         this.localAudioTrack = track;
         this.syncLocalTranscription().catch(() => {});
+      });
+
+    this.videoCallService.audioPlaybackBlocked$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(blocked => {
+        this.audioPlaybackBlocked.set(blocked);
+        this.cdr.markForCheck();
       });
 
     this.videoCallService.isScreenShareEnabled$
@@ -573,6 +581,14 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
       await this.videoCallService.toggleMicrophone();
     } catch (error) {
       this.toasterService.show('error', this.t.instant('videoConsultation.microphoneError'), this.t.instant('videoConsultation.failedToggleMicrophone'));
+    }
+  }
+
+  async unlockAudio(): Promise<void> {
+    try {
+      await this.videoCallService.startAudio();
+    } catch {
+      // ignore
     }
   }
 

@@ -76,7 +76,6 @@ const EMPTY_TAB_CACHE: TabCache = {
     Input,
     Tabs,
     Svg,
-    Button,
     CreateConsultationModal,
     DataTable,
     DataTableCellDirective,
@@ -105,7 +104,7 @@ export class Consultations implements OnInit, OnDestroy {
 
   private pageSize = 20;
 
-  activeTab = signal<ConsultationTabType>('overdue');
+  activeTab = signal<ConsultationTabType>('active');
   consultations = signal<Consultation[]>([]);
   activeCount = signal(0);
   pastCount = signal(0);
@@ -211,12 +210,10 @@ export class Consultations implements OnInit, OnDestroy {
 
   ngOnInit() {
     this.route.fragment.pipe(takeUntil(this.destroy$)).subscribe(fragment => {
-      if (
-        fragment === 'active' ||
-        fragment === 'past' ||
-        fragment === 'overdue'
-      ) {
+      if (fragment === 'active' || fragment === 'past') {
         this.activeTab.set(fragment);
+      } else if (fragment === 'overdue') {
+        this.activeTab.set('active');
       }
       this.loadConsultations();
     });
@@ -265,11 +262,6 @@ export class Consultations implements OnInit, OnDestroy {
 
   get tabItems(): TabItem[] {
     return [
-      {
-        id: 'overdue',
-        label: this.t.instant('consultations.tabOverdue'),
-        count: this.overdueCount(),
-      },
       {
         id: 'active',
         label: this.t.instant('consultations.tabActive'),
@@ -455,12 +447,8 @@ export class Consultations implements OnInit, OnDestroy {
       page_size: this.pageSize,
       ...this.getFilterParams(),
     };
-    if (tab === 'overdue') {
+    if (tab === 'active') {
       params['is_closed'] = false;
-      params['scheduled'] = false;
-    } else if (tab === 'active') {
-      params['is_closed'] = false;
-      params['scheduled'] = true;
     } else {
       params['is_closed'] = true;
     }
@@ -556,7 +544,6 @@ export class Consultations implements OnInit, OnDestroy {
     this.consultationService
       .getConsultations({
         is_closed: false,
-        scheduled: true,
         page_size: 1,
         ...filters,
       })
@@ -570,18 +557,6 @@ export class Consultations implements OnInit, OnDestroy {
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: response => this.pastCount.set(response.count),
-      });
-
-    this.consultationService
-      .getConsultations({
-        is_closed: false,
-        scheduled: false,
-        page_size: 1,
-        ...filters,
-      })
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: response => this.overdueCount.set(response.count),
       });
   }
 }

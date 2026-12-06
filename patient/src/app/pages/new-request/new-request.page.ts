@@ -81,6 +81,8 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   customFields = signal<CustomField[]>([]);
   customFieldValues: Record<number, string> = {};
 
+  anonymousMode = signal(false);
+  nickname = '';
   comment = '';
 
   private pendingSlot: Slot | null = null;
@@ -153,6 +155,10 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     }
 
     const params = this.route.snapshot.queryParamMap;
+    const isAnon = params.get('anonymous') === '1' || params.get('anonymous') === 'true';
+    if (isAnon && !this.authService.isAuthenticatedValue) {
+      this.anonymousMode.set(true);
+    }
     const doctorId = Number(this.readParam(params, 'doctor_id'));
 
     if (doctorId) {
@@ -294,15 +300,10 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
 
   proceedWithDoctor(): void {
     const reason = this.selectedReason();
-    if (reason) {
+    if (reason && this.selectedDoctor()) {
       this.loadAvailableSlots(reason.id);
       this.currentStep.set(3);
     }
-  }
-
-  skipDoctorSelection(): void {
-    this.selectedDoctor.set(null);
-    this.proceedWithDoctor();
   }
 
   isDoctorSelected(doctor: Doctor): boolean {
@@ -377,7 +378,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
 
   proceedToRecapOrAuth(): void {
     this.loadCustomFields();
-    if (!this.authService.isAuthenticatedValue) {
+    if (!this.authService.isAuthenticatedValue && !this.anonymousMode()) {
       this.showAuthStep();
       return;
     }
@@ -411,11 +412,16 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   async continueAnonymously(): Promise<void> {
+    if (this.currentStep() === 4) {
+      this.anonymousMode.set(true);
+      this.currentStep.set(5);
+      return;
+    }
     const reason = this.selectedReason();
     const slot = this.selectedSlot();
     const doctor = this.selectedDoctor();
 
-    if (!reason) {
+    if (!reason || !doctor || !slot) {
       this.showToast(this.t.instant('newRequest.selectReasonWarning'), 'warning');
       return;
     }
@@ -423,16 +429,18 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     this.isSubmitting.set(true);
     const payload: {
       reason_id: number;
-      expected_at?: string;
-      expected_with_id?: number | null;
+      expected_at: string;
+      expected_with_id: number;
+      nickname?: string;
       comment?: string;
-    } = { reason_id: reason.id };
+    } = {
+      reason_id: reason.id,
+      expected_at: `${slot.date}T${slot.start_time}+05:30`,
+      expected_with_id: (doctor as any).pk ?? doctor.id,
+    };
 
-    if (slot) {
-      payload.expected_at = `${slot.date}T${slot.start_time}+05:30`;
-    }
-    if (doctor) {
-      payload.expected_with_id = (doctor as any).pk ?? doctor.id;
+    if (this.nickname.trim()) {
+      payload.nickname = this.nickname.trim();
     }
     if (this.comment.trim()) {
       payload.comment = this.comment.trim();
@@ -442,10 +450,10 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       const response = await firstValueFrom(this.authService.startAnonymousSession(payload));
       this.isSubmitting.set(false);
       await this.showToast(
-        'Anonymous session created. Your private return link is saved at the top of your dashboard.',
+        'Anonymous session booked. All data is temporary and erased when the session ends.',
         'success'
       );
-      if (!response.appointment_id && response.consultation_id) {
+      if (response.consultation_id) {
         this.navCtrl.navigateRoot(['/home'], { queryParams: { openChat: response.consultation_id } });
       } else {
         this.navCtrl.navigateRoot(['/home'], { queryParams: { highlightRequest: response.request_id } });
@@ -603,6 +611,10 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     }
 
     if (!this.authService.isAuthenticatedValue) {
+      if (this.anonymousMode()) {
+        await this.continueAnonymously();
+        return;
+      }
       // The session lapsed between the sign-in step and the submission: ask
       // again here, the request is kept as it stands.
       this.saveDraft();

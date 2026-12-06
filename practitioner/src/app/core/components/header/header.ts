@@ -279,7 +279,6 @@ export class Header implements OnInit, OnDestroy {
           ? this.t.instant('header.welcomeBack', { name })
           : this.t.instant('header.welcomeBackDefault')
       );
-      this.showNewConsultationButton.set(true);
     } else if (url.includes('/consultations/new')) {
       this.pageTitle.set(this.t.instant('header.newConsultationTitle'));
       this.pageSubtitle.set(this.t.instant('header.newConsultationSubtitle'));

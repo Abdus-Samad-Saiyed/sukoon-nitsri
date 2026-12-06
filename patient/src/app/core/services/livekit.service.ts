@@ -53,6 +53,7 @@ export class LiveKitService implements OnDestroy {
   private isScreenShareEnabledSubject = new BehaviorSubject<boolean>(false);
   private errorSubject = new Subject<string>();
   private removedByServerSubject = new Subject<void>();
+  private audioPlaybackBlockedSubject = new BehaviorSubject<boolean>(false);
 
   // True while an explicit screen-share toggle is running. LiveKit reports the
   // same failure twice — it emits RoomEvent.MediaDevicesError AND rejects the
@@ -70,6 +71,7 @@ export class LiveKitService implements OnDestroy {
   public isScreenShareEnabled$: Observable<boolean> = this.isScreenShareEnabledSubject.asObservable();
   public error$: Observable<string> = this.errorSubject.asObservable();
   public removedByServer$: Observable<void> = this.removedByServerSubject.asObservable();
+  public audioPlaybackBlocked$: Observable<boolean> = this.audioPlaybackBlockedSubject.asObservable();
 
   private normalizeDeviceId(deviceId?: string): string | undefined {
     if (!deviceId || deviceId === 'default' || deviceId === 'communications') {
@@ -122,7 +124,7 @@ export class LiveKitService implements OnDestroy {
       await this.room.connect(config.url, config.token, {
         autoSubscribe: true,
       });
-      void this.room.startAudio?.().catch(() => {});
+      await this.tryStartAudio();
 
       this.connectionStatusSubject.next('connected');
       this.updateParticipants();
@@ -212,6 +214,10 @@ export class LiveKitService implements OnDestroy {
 
     this.room.on(RoomEvent.LocalTrackUnpublished, () => {
       this.updateLocalTrackStates();
+    });
+
+    this.room.on(RoomEvent.AudioPlaybackStatusChanged, () => {
+      this.audioPlaybackBlockedSubject.next(!(this.room?.canPlaybackAudio ?? true));
     });
 
     this.room.on(RoomEvent.MediaDevicesError, (error: Error) => {
@@ -312,6 +318,20 @@ export class LiveKitService implements OnDestroy {
     }
   }
 
+  private async tryStartAudio(): Promise<void> {
+    if (!this.room) return;
+    try {
+      await this.room.startAudio?.();
+    } catch {
+      // Blocked until explicit user gesture; AudioPlaybackStatusChanged / UI banner handles unlock.
+    }
+    this.audioPlaybackBlockedSubject.next(!(this.room?.canPlaybackAudio ?? true));
+  }
+
+  async startAudio(): Promise<void> {
+    await this.tryStartAudio();
+  }
+
   async enableMicrophone(enable: boolean = true): Promise<void> {
     if (!this.room?.localParticipant) {
       this.errorSubject.next('Not connected to room');
@@ -321,20 +341,39 @@ export class LiveKitService implements OnDestroy {
     try {
       await this.room.localParticipant.setMicrophoneEnabled(enable);
       if (enable) {
-        void this.room.startAudio?.().catch(() => {});
+        await this.tryStartAudio();
       }
       this.updateLocalTrackStates();
     } catch (error) {
       if (
         enable &&
         error instanceof Error &&
-        (error.name === 'OverconstrainedError' || error.name === 'NotFoundError')
+        (error.name === 'OverconstrainedError' ||
+          error.name === 'NotFoundError' ||
+          error.name === 'NotReadableError' ||
+          error.name === 'AbortError')
       ) {
         try {
-          await this.room.localParticipant.setMicrophoneEnabled(true, {
-            deviceId: undefined,
-          });
-          void this.room.startAudio?.().catch(() => {});
+          if (this.room.options?.audioCaptureDefaults) {
+            delete this.room.options.audioCaptureDefaults.deviceId;
+          }
+          if (error.name === 'NotReadableError' || error.name === 'AbortError') {
+            await new Promise(resolve => setTimeout(resolve, 150));
+          }
+          try {
+            await this.room.localParticipant.setMicrophoneEnabled(true, {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            });
+          } catch {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const audioTrack = new LocalAudioTrack(stream.getAudioTracks()[0]);
+            await this.room.localParticipant.publishTrack(audioTrack, {
+              source: Track.Source.Microphone,
+            });
+          }
+          await this.tryStartAudio();
           this.updateLocalTrackStates();
           return;
         } catch (fallbackError) {
@@ -487,6 +526,7 @@ export class LiveKitService implements OnDestroy {
     this.isCameraEnabledSubject.next(false);
     this.isMicrophoneEnabledSubject.next(false);
     this.isScreenShareEnabledSubject.next(false);
+    this.audioPlaybackBlockedSubject.next(false);
     this.room = null;
   }
 

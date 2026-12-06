@@ -73,8 +73,9 @@ from .utils import (
     broadcast_request_claimed,
     consultation_access_q,
     get_booking_lead_minutes,
+    is_anonymous_consultation,
     notify_waiting_queue_on_free,
-    practitioner_has_active_session,
+    purge_anonymous_user_data,
     roster_participant_q,
 )
 from .permissions import IsPractitioner
@@ -208,12 +209,12 @@ class ConsultationViewSet(FhirViewSetMixin, CreatedByMixin, viewsets.ModelViewSe
                 user, include_temporary=True
             ).distinct()
         else:
-            # A practitioner can be the beneficiary of a follow-up — asking for
-            # one themselves, or being cared for by a colleague. The message
-            # endpoint already lets them read its messages, so 404ing the
-            # consultation is an inconsistency, not a protection. Detail only,
-            # so their own care stays out of the professional list.
             qs = Consultation.objects.filter(consultation_access_q(user)).distinct()
+        # Anonymous accounts must leave no closed follow-up history or logs
+        qs = qs.exclude(
+            Q(closed_at__isnull=False)
+            & (Q(temporary=True) | Q(beneficiary__temporary=True) | Q(created_by__temporary=True))
+        )
         qs = annotate_unread_count(qs, user)
         qs = annotate_unassigned_request(qs)
         return qs
@@ -255,22 +256,6 @@ class ConsultationViewSet(FhirViewSetMixin, CreatedByMixin, viewsets.ModelViewSe
             instance = serializer.instance
             locked = Consultation.objects.select_for_update().get(pk=instance.pk)
             old_owner_id = locked.owned_by_id
-            if "owned_by" in serializer.validated_data:
-                new_owner = serializer.validated_data["owned_by"]
-                if (
-                    new_owner is not None
-                    and locked.closed_at is None
-                    and practitioner_has_active_session(
-                        new_owner.pk, exclude_consultation_id=locked.pk
-                    )
-                ):
-                    raise ValidationError(
-                        {
-                            "owned_by_id": _(
-                                "This counsellor already has an active session in progress. Please close it before assigning another session."
-                            )
-                        }
-                    )
             updated = serializer.save()
             if old_owner_id is None and updated.owned_by_id is not None:
                 self._attach_owner_to_open_appointments(updated, updated.owned_by)
@@ -295,17 +280,6 @@ class ConsultationViewSet(FhirViewSetMixin, CreatedByMixin, viewsets.ModelViewSe
             if locked.owned_by_id is not None and locked.owned_by_id != request.user.pk:
                 return Response(
                     {"detail": _("This session has already been accepted by another counsellor.")},
-                    status=status.HTTP_409_CONFLICT,
-                )
-            if practitioner_has_active_session(
-                request.user.pk, exclude_consultation_id=locked.pk
-            ):
-                return Response(
-                    {
-                        "detail": _(
-                            "You already have an active session in progress. Please close it before accepting another."
-                        )
-                    },
                     status=status.HTTP_409_CONFLICT,
                 )
             locked.owned_by = request.user
@@ -406,15 +380,30 @@ class ConsultationViewSet(FhirViewSetMixin, CreatedByMixin, viewsets.ModelViewSe
     def close(self, request, pk=None):
         """Close a consultation"""
         consultation = self.get_object()
+        now = timezone.now()
+        if is_anonymous_consultation(consultation):
+            cid = consultation.pk
+            purge_anonymous_user_data(consultation=consultation)
+            return Response(
+                {
+                    "id": cid,
+                    "closed_at": now.isoformat(),
+                    "purged": True,
+                }
+            )
+
         if consultation.closed_at is not None:
             return Response(
                 {"error": "This consultation is already closed"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        now = timezone.now()
+        early_join_delta = timedelta(
+            minutes=int(getattr(config, "appointment_early_join_minutes", 5) or 5)
+        )
         if consultation.appointments.filter(
-            scheduled_at__gt=now, status=AppointmentStatus.scheduled
+            scheduled_at__gt=now + early_join_delta,
+            status=AppointmentStatus.scheduled,
         ).exists():
             return Response(
                 {
@@ -441,10 +430,14 @@ class ConsultationViewSet(FhirViewSetMixin, CreatedByMixin, viewsets.ModelViewSe
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        consultation.closed_at = timezone.now()
-        consultation.save()
+        # Mark any in-window / started scheduled appointments completed so closing ends the slot cleanly
+        consultation.appointments.filter(
+            scheduled_at__lte=now + early_join_delta,
+            status=AppointmentStatus.scheduled,
+        ).update(status=AppointmentStatus.completed, end_expected_at=now)
 
-        transaction.on_commit(lambda p=request.user: notify_waiting_queue_on_free(p))
+        consultation.closed_at = now
+        consultation.save()
 
         serializer = self.get_serializer(consultation)
         return Response(serializer.data)
@@ -534,45 +527,11 @@ class ConsultationViewSet(FhirViewSetMixin, CreatedByMixin, viewsets.ModelViewSe
     )
     @action(detail=True, methods=["post"])
     def call(self, request, pk=None):
-        """Initiate a call to the consultation beneficiary."""
-        consultation = self.get_object()
-
-        if consultation.closed_at:
-            return Response(
-                {"error": _("Cannot call in a closed consultation.")},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if not consultation.beneficiary:
-            return Response(
-                {"error": _("No beneficiary configured for this consultation.")},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        try:
-            server = Server.get_or_pin_for_room(consultation.room_uuid)
-        except NoMediaServerAvailable:
-            return Response(
-                {"detail": _("No media server available.")},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-
-        call_info = server.instance.consultation_user_info(consultation, request.user)
-
-        # Send call_request WebSocket event to the beneficiary
-        channel_layer = get_channel_layer()
-        caller_name = f"{request.user.first_name} {request.user.last_name}".strip() or request.user.email
-        async_to_sync(channel_layer.group_send)(
-            user_group(consultation.beneficiary.pk),
-            {
-                "type": "call_request",
-                "consultation_id": consultation.pk,
-                "caller_id": request.user.pk,
-                "caller_name": caller_name,
-            },
+        """Practitioners cannot initiate outbound calls to clients."""
+        return Response(
+            {"error": _("Counsellors cannot initiate calls to students. Students initiate calls during their booked session.")},
+            status=status.HTTP_403_FORBIDDEN,
         )
-
-        return Response(call_info)
 
     @extend_schema(methods=["GET"], responses=ConsultationMessageSerializer(many=True))
     @extend_schema(
@@ -619,6 +578,11 @@ class ConsultationViewSet(FhirViewSetMixin, CreatedByMixin, viewsets.ModelViewSe
         from .pdf_export import generate_consultation_pdf
 
         consultation = self.get_object()
+        if is_anonymous_consultation(consultation):
+            return Response(
+                {"error": _("Session logs and exports are not kept for anonymous accounts.")},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         appointments = (
             consultation.appointments.all()
@@ -2118,9 +2082,14 @@ class DashboardPractitionerView(APIView):
         tomorrow = timezone.now().date() + timedelta(days=1)
 
         # Consultations accessibles par l'utilisateur (include temporary/anonymous queued sessions)
-        consultations_qs = Consultation.objects.accessible_by(
-            user, include_temporary=True
-        ).active
+        consultations_qs = (
+            Consultation.objects.accessible_by(user, include_temporary=True)
+            .active
+            .exclude(
+                Q(closed_at__isnull=False)
+                & (Q(temporary=True) | Q(beneficiary__temporary=True) | Q(created_by__temporary=True))
+            )
+        )
 
         upcoming_appointments = Appointment.objects.filter(
             participants=user,

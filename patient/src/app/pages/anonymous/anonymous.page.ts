@@ -76,7 +76,12 @@ export class AnonymousPage implements OnInit, OnDestroy {
     const user = this.authService.currentUserValue;
     if (this.authService.isAuthenticatedValue && user?.temporary) {
       this.existingSessionAvailable.set(true);
+      return;
     }
+    void this.navCtrl.navigateForward('/new-request', {
+      queryParams: { anonymous: '1' },
+      replaceUrl: true,
+    });
   }
 
   continueExistingSession(): void {

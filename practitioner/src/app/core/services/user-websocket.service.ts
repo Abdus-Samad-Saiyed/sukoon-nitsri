@@ -23,6 +23,7 @@ import {
   TranscriptionEvent,
   AppointmentJoinedEvent,
   ConsultationEvent,
+  CallRequestEvent,
   CallResponseEvent,
   MessageEvent as WsMessageEvent,
   RequestAssignedEvent,
@@ -42,6 +43,7 @@ export class UserWebSocketService implements OnDestroy {
   private appointmentEventSubject = new Subject<AppointmentJoinedEvent>();
   private transcriptionSubject = new Subject<TranscriptionEvent>();
   private consultationEventSubject = new Subject<ConsultationEvent>();
+  private callRequestSubject = new Subject<CallRequestEvent>();
   private callResponseSubject = new Subject<CallResponseEvent>();
   private consultationMessageSubject = new Subject<WsMessageEvent>();
   private requestAssignedSubject = new Subject<RequestAssignedEvent>();
@@ -70,6 +72,8 @@ export class UserWebSocketService implements OnDestroy {
     this.transcriptionSubject.asObservable();
   public consultationEvent$: Observable<ConsultationEvent> =
     this.consultationEventSubject.asObservable();
+  public callRequest$: Observable<CallRequestEvent> =
+    this.callRequestSubject.asObservable();
   public callResponse$: Observable<CallResponseEvent> =
     this.callResponseSubject.asObservable();
   public consultationMessage$: Observable<WsMessageEvent> =
@@ -282,6 +286,10 @@ export class UserWebSocketService implements OnDestroy {
           this.requestAssignedSubject.next(event as unknown as RequestAssignedEvent);
         }
       });
+
+    this.wsService.on('call_request').subscribe(event => {
+      this.callRequestSubject.next(event as unknown as CallRequestEvent);
+    });
 
     this.wsService.on('call_response').subscribe(event => {
       const callResponseEvent = event as CallResponseEvent;

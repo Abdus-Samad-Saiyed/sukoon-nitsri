@@ -133,6 +133,13 @@ export class ConsultationService {
     }>(`/user/consultations/${consultationId}/call/`, {});
   }
 
+  closeConsultation(consultationId: number): Observable<{ id: number; closed_at?: string; purged?: boolean }> {
+    return this.api.post<{ id: number; closed_at?: string; purged?: boolean }>(
+      `/user/consultations/${consultationId}/close/`,
+      {}
+    );
+  }
+
   respondToCall(consultationId: number, accepted: boolean): Observable<{ detail: string }> {
     return this.api.post<{ detail: string }>(
       `/user/consultations/${consultationId}/call_response/`,

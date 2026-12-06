@@ -42,128 +42,26 @@ class AnonymousSessionViewTests(TenantTestCase):
         self.queue = Queue.objects.create(name="NIT Srinagar Counselling Team")
         QueueMembership.objects.create(queue=self.queue, user=self.counsellor)
         QueueMembership.objects.create(queue=self.queue, user=self.counsellor_2)
-        self.queue_reason = Reason.objects.create(
+        self.chat_reason = Reason.objects.create(
             name="Chat session",
             duration=30,
-            assignment_method="queue",
-            skip_doctor_selection=True,
-            queue_assignee=self.queue,
+            assignment_method="appointment",
+            skip_doctor_selection=False,
             is_active=True,
         )
-        self.appt_reason = Reason.objects.create(
+        self.call_reason = Reason.objects.create(
             name="Call session",
             duration=30,
             assignment_method="appointment",
             skip_doctor_selection=False,
             is_active=True,
         )
-
-    def test_start_immediate_anonymous_session_queues_and_enforces_single_session_per_counsellor(self):
-        url = reverse("anonymous_session")
-        response = self.client.post(
-            url,
-            data={"nickname": "CampusGuest", "comment": "Exam stress"},
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, 201, response.content)
-        payload = response.json()
-        self.assertIn("access", payload)
-        self.assertIn("refresh", payload)
-        self.assertIn("auth_token", payload)
-        self.assertEqual(payload["alias"], "CampusGuest")
-        self.assertIsNotNone(payload["consultation_id"])
-        self.assertIsNone(payload["appointment_id"])
-
-        anon_user = User.objects.get(pk=payload["user_id"])
-        self.assertTrue(anon_user.temporary)
-        self.assertIsNone(anon_user.email)
-        self.assertEqual(anon_user.communication_method, "manual")
-
-        consultation = Consultation.objects.get(pk=payload["consultation_id"])
-        self.assertEqual(consultation.group_id, self.queue.id)
-        self.assertIsNone(consultation.owned_by_id)
-        self.assertEqual(consultation.beneficiary_id, anon_user.id)
-        self.assertTrue(consultation.visible_by_patient)
-        self.assertTrue(consultation.temporary)
-
-        # Student can start a call inside the queued chat without silently bypassing queue
-        call_resp = self.client.post(
-            f"/api/user/consultations/{consultation.pk}/call/",
-            data={},
-            content_type="application/json",
-            HTTP_AUTHORIZATION=f"Bearer {payload['access']}",
-        )
-        self.assertEqual(call_resp.status_code, 200, call_resp.content)
-        call_data = call_resp.json()
-        self.assertEqual(call_data["consultation_id"], consultation.pk)
-        appointment = Appointment.objects.get(pk=call_data["appointment_id"])
-        self.assertEqual(appointment.type, "online")
-
-        # Counsellor 1 claims the queued consultation cleanly -> attaches to open appointment
-        c1_token = str(TenantRefreshToken.for_user(self.counsellor).access_token)
-        c2_token = str(TenantRefreshToken.for_user(self.counsellor_2).access_token)
-
-        claim_resp = self.client.post(
-            f"/api/consultations/{consultation.pk}/claim/",
-            HTTP_AUTHORIZATION=f"Bearer {c1_token}",
-        )
-        self.assertEqual(claim_resp.status_code, 200, claim_resp.content)
-        consultation.refresh_from_db()
-        self.assertEqual(consultation.owned_by_id, self.counsellor.id)
-        self.assertTrue(
-            Participant.objects.filter(
-                appointment=appointment, user=self.counsellor, is_active=True
-            ).exists()
-        )
-
-        # Counsellor 2 cannot steal an already-claimed session
-        conflict_claim = self.client.post(
-            f"/api/consultations/{consultation.pk}/claim/",
-            HTTP_AUTHORIZATION=f"Bearer {c2_token}",
-        )
-        self.assertEqual(conflict_claim.status_code, 409)
-
-        # Create a second anonymous Call session queued for counsellors
-        second_resp = self.client.post(
-            reverse("anonymous_session"),
-            data={"mode": "call", "reason_id": self.appt_reason.id},
-            content_type="application/json",
-        )
-        self.assertEqual(second_resp.status_code, 201, second_resp.content)
-        second_payload = second_resp.json()
-        second_consult = Consultation.objects.get(pk=second_payload["consultation_id"])
-        self.assertIsNone(second_consult.owned_by_id)
-        self.assertTrue(second_consult.temporary)
-
-        # Counsellor 1 already has an open active session -> cannot take an overlapping session
-        overlap_claim = self.client.post(
-            f"/api/consultations/{second_consult.pk}/claim/",
-            HTTP_AUTHORIZATION=f"Bearer {c1_token}",
-        )
-        self.assertEqual(overlap_claim.status_code, 409)
-
-        # Counsellor 2 (free) CAN claim the second queued Call session cleanly
-        ok_claim = self.client.post(
-            f"/api/consultations/{second_consult.pk}/claim/",
-            HTTP_AUTHORIZATION=f"Bearer {c2_token}",
-        )
-        self.assertEqual(ok_claim.status_code, 200, ok_claim.content)
-
-        # Re-entry link token logs straight back in without email verification code
-        token_resp = self.client.post(
-            reverse("anonymous_token_auth"),
-            data={"auth_token": payload["auth_token"]},
-            content_type="application/json",
-        )
-        self.assertEqual(token_resp.status_code, 200, token_resp.content)
-        self.assertEqual(token_resp.json()["user_id"], anon_user.id)
-
-    def test_booking_lead_time_blocks_current_slot_outside_testing(self):
+        now_local = timezone.localtime()
         BookingSlot.objects.create(
             created_by=self.counsellor,
             user=self.counsellor,
-            start_time=timezone.localtime().time().replace(hour=0, minute=0, second=0, microsecond=0),
-            end_time=timezone.localtime().time().replace(hour=23, minute=59, second=0, microsecond=0),
+            start_time=now_local.time().replace(hour=0, minute=0, second=0, microsecond=0),
+            end_time=now_local.time().replace(hour=23, minute=59, second=0, microsecond=0),
             monday=True,
             tuesday=True,
             wednesday=True,
@@ -172,11 +70,94 @@ class AnonymousSessionViewTests(TenantTestCase):
             saturday=True,
             sunday=True,
         )
+
+    def test_anonymous_session_requires_counsellor_and_slot_and_purges_on_close(self):
+        url = reverse("anonymous_session")
+        # Immediate without counsellor/slot is rejected
+        bad_resp = self.client.post(
+            url,
+            data={"nickname": "CampusGuest", "comment": "Exam stress"},
+            content_type="application/json",
+        )
+        self.assertEqual(bad_resp.status_code, 400)
+
+        slot_iso = (timezone.now() + timedelta(hours=2)).isoformat()
+        response = self.client.post(
+            url,
+            data={
+                "nickname": "CampusGuest",
+                "comment": "Exam stress",
+                "reason_id": self.chat_reason.id,
+                "expected_with_id": self.counsellor.id,
+                "expected_at": slot_iso,
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        payload = response.json()
+        self.assertIn("access", payload)
+        self.assertIn("refresh", payload)
+        self.assertEqual(payload["alias"], "CampusGuest")
+        self.assertIsNotNone(payload["consultation_id"])
+        self.assertIsNotNone(payload["appointment_id"])
+
+        anon_user = User.objects.get(pk=payload["user_id"])
+        self.assertTrue(anon_user.temporary)
+        self.assertIsNone(anon_user.email)
+
+        consultation = Consultation.objects.get(pk=payload["consultation_id"])
+        self.assertIsNone(consultation.group_id)
+        self.assertEqual(consultation.owned_by_id, self.counsellor.id)
+        self.assertEqual(consultation.beneficiary_id, anon_user.id)
+        self.assertTrue(consultation.visible_by_patient)
+        self.assertTrue(consultation.temporary)
+
+        # Student can initiate a call in their booked session
+        call_resp = self.client.post(
+            f"/api/user/consultations/{consultation.pk}/call/",
+            data={},
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {payload['access']}",
+        )
+        self.assertEqual(call_resp.status_code, 200, call_resp.content)
+
+        # Counsellor CANNOT initiate outbound calls to student or export anonymous PDF
+        c1_token = str(TenantRefreshToken.for_user(self.counsellor).access_token)
+        pract_call = self.client.post(
+            f"/api/consultations/{consultation.pk}/call/",
+            data={},
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {c1_token}",
+        )
+        self.assertEqual(pract_call.status_code, 403)
+
+        pdf_resp = self.client.get(
+            f"/api/consultations/{consultation.pk}/export/pdf/",
+            HTTP_AUTHORIZATION=f"Bearer {c1_token}",
+        )
+        self.assertEqual(pdf_resp.status_code, 403)
+
+        # Closing an anonymous session completely erases all traces (consultation, appointment, user)
+        close_resp = self.client.post(
+            f"/api/consultations/{consultation.pk}/close/",
+            HTTP_AUTHORIZATION=f"Bearer {c1_token}",
+        )
+        self.assertEqual(close_resp.status_code, 200, close_resp.content)
+        self.assertTrue(close_resp.json().get("purged"))
+        self.assertFalse(Consultation.objects.filter(pk=payload["consultation_id"]).exists())
+        self.assertFalse(Appointment.objects.filter(pk=payload["appointment_id"]).exists())
+        self.assertFalse(User.objects.filter(pk=payload["user_id"]).exists())
+
+    def test_booking_lead_time_blocks_current_slot_outside_testing(self):
         soon_iso = (timezone.now() + timedelta(minutes=10)).isoformat()
         with override_settings(TESTING=False), override_config(booking_lead_minutes=30):
             resp = self.client.post(
                 reverse("anonymous_session"),
-                data={"reason_id": self.appt_reason.id, "expected_at": soon_iso},
+                data={
+                    "reason_id": self.call_reason.id,
+                    "expected_with_id": self.counsellor.id,
+                    "expected_at": soon_iso,
+                },
                 content_type="application/json",
             )
             self.assertEqual(resp.status_code, 400)
@@ -186,7 +167,11 @@ class AnonymousSessionViewTests(TenantTestCase):
         past_iso = (timezone.now() - timedelta(hours=2)).isoformat()
         response = self.client.post(
             reverse("anonymous_session"),
-            data={"reason_id": self.appt_reason.id, "expected_at": past_iso},
+            data={
+                "reason_id": self.call_reason.id,
+                "expected_with_id": self.counsellor.id,
+                "expected_at": past_iso,
+            },
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
@@ -208,10 +193,16 @@ class AnonymousSessionViewTests(TenantTestCase):
         self.assertEqual(resp.status_code, 200, resp.content)
         self.assertIn("access", resp.json())
 
-    def test_unclaimed_anonymous_call_visible_on_dashboard_and_claim_enables_can_join(self):
+    def test_booked_anonymous_call_appears_on_counsellor_dashboard_and_purges_on_student_close(self):
+        slot_iso = (timezone.now() + timedelta(hours=1)).isoformat()
         create_resp = self.client.post(
             reverse("anonymous_session"),
-            data={"mode": "call", "reason_id": self.appt_reason.id},
+            data={
+                "mode": "call",
+                "reason_id": self.call_reason.id,
+                "expected_with_id": self.counsellor.id,
+                "expected_at": slot_iso,
+            },
             content_type="application/json",
         )
         self.assertEqual(create_resp.status_code, 201, create_resp.content)
@@ -226,8 +217,19 @@ class AnonymousSessionViewTests(TenantTestCase):
             HTTP_AUTHORIZATION=f"Bearer {c1_token}",
         )
         self.assertEqual(dash_resp.status_code, 200, dash_resp.content)
-        overdue_ids = [c["id"] for c in dash_resp.json()["overdue_consultations"]]
-        self.assertIn(cid, overdue_ids)
+        next_appt = dash_resp.json()["next_appointment"]
+        self.assertIsNotNone(next_appt)
+        self.assertEqual(next_appt["id"], aid)
+
+        # Student ends anonymous session -> purges everything
+        close_resp = self.client.post(
+            f"/api/user/consultations/{cid}/close/",
+            HTTP_AUTHORIZATION=f"Bearer {payload['access']}",
+        )
+        self.assertEqual(close_resp.status_code, 200, close_resp.content)
+        self.assertTrue(close_resp.json().get("purged"))
+        self.assertFalse(Consultation.objects.filter(pk=cid).exists())
+        self.assertFalse(User.objects.filter(pk=payload["user_id"]).exists())
 
         unclaimed_appts_resp = self.client.get(
             f"/api/appointments/?consultation={cid}&future=true",

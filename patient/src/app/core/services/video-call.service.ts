@@ -27,6 +27,7 @@ export class VideoCallService implements OnDestroy {
   private screenShareEnabled = new BehaviorSubject<boolean>(false);
   private errorSubject = new Subject<string>();
   private removedByServerSubject = new Subject<void>();
+  private audioPlaybackBlocked = new BehaviorSubject<boolean>(false);
 
   readonly connectionStatus$: Observable<ConnectionStatus> = this.connectionStatus.asObservable();
   readonly participants$: Observable<Map<string, ParticipantInfo>> = this.participants.asObservable();
@@ -39,6 +40,7 @@ export class VideoCallService implements OnDestroy {
   readonly isScreenShareEnabled$: Observable<boolean> = this.screenShareEnabled.asObservable();
   readonly error$: Observable<string> = this.errorSubject.asObservable();
   readonly removedByServer$: Observable<void> = this.removedByServerSubject.asObservable();
+  readonly audioPlaybackBlocked$: Observable<boolean> = this.audioPlaybackBlocked.asObservable();
 
   async connect(config: VideoCallConfig, deviceIds?: VideoCallDeviceIds): Promise<void> {
     await this.disconnect();
@@ -54,6 +56,12 @@ export class VideoCallService implements OnDestroy {
       } finally {
         this.teardownImpl();
       }
+    }
+  }
+
+  async startAudio(): Promise<void> {
+    if (this.impl?.startAudio) {
+      await this.impl.startAudio();
     }
   }
 
@@ -143,6 +151,9 @@ export class VideoCallService implements OnDestroy {
     this.subs.push(impl.isScreenShareEnabled$.subscribe((v) => this.screenShareEnabled.next(v)));
     this.subs.push(impl.error$.subscribe((v) => this.errorSubject.next(v)));
     this.subs.push(impl.removedByServer$.subscribe(() => this.removedByServerSubject.next()));
+    if (impl.audioPlaybackBlocked$) {
+      this.subs.push(impl.audioPlaybackBlocked$.subscribe((v) => this.audioPlaybackBlocked.next(v)));
+    }
   }
 
   private teardownImpl(): void {
@@ -159,5 +170,6 @@ export class VideoCallService implements OnDestroy {
     this.cameraEnabled.next(false);
     this.microphoneEnabled.next(false);
     this.screenShareEnabled.next(false);
+    this.audioPlaybackBlocked.next(false);
   }
 }

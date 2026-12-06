@@ -11,7 +11,7 @@ from users.views import (
     PasswordResetConfirmView,
 )
 from django.urls import path, include
-from dj_rest_auth.views import LogoutView, UserDetailsView
+from dj_rest_auth.views import UserDetailsView
 from rest_framework_simplejwt.views import TokenRefreshView, TokenVerifyView
 
 router = DefaultRouter()
@@ -24,7 +24,7 @@ urlpatterns = [
     path('', include('fhir_server.urls')),
     # Custom auth endpoints with DISABLE_PASSWORD_LOGIN control
     path('auth/login/', LoginView.as_view(), name='rest_login'),
-    path('auth/logout/', LogoutView.as_view(), name='rest_logout'),
+    path('auth/logout/', views.LogoutView.as_view(), name='rest_logout'),
     path('auth/user/', UserDetailsView.as_view(), name='rest_user_details'),
     path('auth/password/change/', PasswordChangeView.as_view(), name='rest_password_change'),
     path('auth/password/reset/', PasswordResetView.as_view(), name='rest_password_reset'),

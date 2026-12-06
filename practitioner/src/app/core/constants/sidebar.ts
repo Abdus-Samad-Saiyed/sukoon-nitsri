@@ -20,10 +20,4 @@ export const MenuItems: Sidebar[] = [
     path: `/${RoutePaths.APPOINTMENTS}`,
     icon: 'clock.svg',
   },
-  {
-    name: 'sidebar.patients',
-    subtitle: 'sidebar.patientsSubtitle',
-    path: `/${RoutePaths.PATIENTS}`,
-    icon: 'user.svg',
-  },
 ];

@@ -22,15 +22,6 @@
           <span class="filter-count">{{ activeFilterCount() }}</span>
           }
         </button>
-
-        <app-button
-          class="new-consultation-action"
-          [text]="'header.newConsultation' | translate"
-          leftIcon="plus"
-          [size]="ButtonSizeEnum.medium"
-          [style]="ButtonStyleEnum.primary"
-          (buttonClick)="openCreateConsultation()">
-        </app-button>
       </div>
       @if (showFilters()) {
       <div class="filters-wrapper">
@@ -50,38 +41,6 @@
             [initialUser]="filterCreatedByUser()"
             (userSelected)="onCreatedByChange($event)">
           </app-user-search-select>
-        </div>
-        <div class="filter-item">
-          <app-user-search-select
-            [label]="'consultations.ownedBy' | translate"
-            [placeholder]="'consultations.searchPractitioner' | translate"
-            [isPractitioner]="true"
-            [meUser]="currentUser()"
-            [initialUser]="filterOwnedByUser()"
-            (userSelected)="onOwnedByChange($event)">
-          </app-user-search-select>
-        </div>
-        <div class="filter-item">
-          <label class="filter-label"
-            >{{ 'consultations.group' | translate }}</label
-          >
-          <div class="filter-select-wrapper">
-            <select
-              class="filter-select"
-              [value]="filterGroup() || ''"
-              (change)="onGroupChange($event)">
-              <option value="">
-                {{ 'consultations.allGroups' | translate }}
-              </option>
-              @for (queue of queues(); track queue.id) {
-              <option [value]="queue.id">{{ queue.name }}</option>
-              }
-            </select>
-            <app-svg
-              src="chevron-down"
-              [svgStyle]="{'width.px': 16, 'height.px': 16}"
-              class="select-icon"></app-svg>
-          </div>
         </div>
       </div>
       }
@@ -110,22 +69,6 @@
       </app-tabs>
 
       <div slot="empty" class="empty-state">
-        @if (activeTab() === 'overdue') {
-        <app-svg
-          src="alert-circle"
-          [svgStyle]="{'width.px': 48, 'height.px': 48, 'opacity': 0.3}"></app-svg>
-        <app-typography
-          [variant]="TypographyTypeEnum['body-l-medium']"
-          color="var(--slate-400)">
-          {{ 'consultations.noOverdue' | translate }}
-        </app-typography>
-        <app-typography
-          [variant]="TypographyTypeEnum['body-regular']"
-          color="var(--slate-500)">
-          @if (searchQuery) { {{ 'consultations.tryDifferentSearch' | translate
-          }} } @else { {{ 'consultations.overdueWillAppear' | translate }} }
-        </app-typography>
-        } @else {
         <app-svg
           src="calendar"
           [svgStyle]="{'width.px': 48, 'height.px': 48, 'opacity': 0.3}"></app-svg>
@@ -142,7 +85,6 @@
           'consultations.activeWillAppear' | translate }} } @else { {{
           'consultations.pastWillAppear' | translate }} }
         </app-typography>
-        }
       </div>
 
       <ng-template appDataTableCell="title" let-row>

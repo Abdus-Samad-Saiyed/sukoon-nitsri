@@ -127,94 +127,21 @@
             </button>
           </div>
 
+          @if (bookingSlotsEnabled()) {
           <span class="toolbar-divider"></span>
 
           <div class="create-menu">
-            <div class="create-split">
-              <button
-                type="button"
-                class="create-primary"
-                (click)="createFromMenu('appointment')">
-                <app-svg
-                  src="plus"
-                  [svgStyle]="{'width.px': 15, 'height.px': 15}"></app-svg>
-                <span>{{ 'appointments.createNew' | translate }}</span>
-              </button>
-              <button
-                type="button"
-                class="create-toggle"
-                [attr.aria-expanded]="createMenuOpen()"
-                [attr.aria-label]="'appointments.moreCreateActions' | translate"
-                (click)="toggleCreateMenu($event)">
-                <app-svg
-                  src="chevron-down"
-                  [svgStyle]="{'width.px': 12, 'height.px': 12}"></app-svg>
-              </button>
-            </div>
-
-            @if (createMenuOpen()) {
-            <div class="create-dropdown">
-              <button
-                type="button"
-                class="create-item"
-                (click)="createFromMenu('appointment')">
-                <span class="item-icon appointment">
-                  <app-svg
-                    src="calendar"
-                    [svgStyle]="{'width.px': 16, 'height.px': 16}"></app-svg>
-                </span>
-                <span class="item-text">
-                  <span class="item-title">
-                    {{ 'appointments.createNew' | translate }}
-                  </span>
-                  <span class="item-desc">
-                    {{ 'elementType.appointmentDesc' | translate }}
-                  </span>
-                </span>
-              </button>
-
-              <button
-                type="button"
-                class="create-item"
-                (click)="createFromMenu('reminder')">
-                <span class="item-icon reminder">
-                  <app-svg
-                    src="bell"
-                    [svgStyle]="{'width.px': 16, 'height.px': 16}"></app-svg>
-                </span>
-                <span class="item-text">
-                  <span class="item-title">
-                    {{ 'reminders.newReminder' | translate }}
-                  </span>
-                  <span class="item-desc">
-                    {{ 'elementType.reminderDesc' | translate }}
-                  </span>
-                </span>
-              </button>
-
-              @if (bookingSlotsEnabled()) {
-              <button
-                type="button"
-                class="create-item"
-                (click)="createFromMenu('slot')">
-                <span class="item-icon slot">
-                  <app-svg
-                    src="clock"
-                    [svgStyle]="{'width.px': 16, 'height.px': 16}"></app-svg>
-                </span>
-                <span class="item-text">
-                  <span class="item-title">
-                    {{ 'appointments.newBookableSlot' | translate }}
-                  </span>
-                  <span class="item-desc">
-                    {{ 'elementType.slotDesc' | translate }}
-                  </span>
-                </span>
-              </button>
-              }
-            </div>
-            }
+            <button
+              type="button"
+              class="create-primary"
+              (click)="createFromMenu('slot')">
+              <app-svg
+                src="plus"
+                [svgStyle]="{'width.px': 15, 'height.px': 15}"></app-svg>
+              <span>{{ 'appointments.newBookableSlot' | translate }}</span>
+            </button>
           </div>
+          }
         </div>
       </div>
     </div>

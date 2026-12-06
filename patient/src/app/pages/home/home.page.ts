@@ -215,21 +215,28 @@ export class HomePage implements OnInit, OnDestroy {
   }
 
   async copyAnonReturnLink(): Promise<void> {
-    const url = this.anonMeta()?.access_url;
-    if (!url) return;
-    try {
-      await navigator.clipboard.writeText(url);
-      this.anonLinkCopied.set(true);
-      const toast = await this.toastController.create({
-        message: 'Private return link copied to clipboard.',
-        duration: 2200,
-        position: 'bottom',
-        color: 'success',
-      });
-      await toast.present();
-    } catch {
-      this.showError('Could not copy link automatically.');
+    await this.endAnonymousSession();
+  }
+
+  async endAnonymousSession(): Promise<void> {
+    const activeIds = new Set<number>();
+    for (const c of this.consultations()) {
+      activeIds.add(c.id);
     }
+    for (const r of this.requests()) {
+      if (r.consultation?.id) {
+        activeIds.add(r.consultation.id);
+      }
+    }
+    for (const cid of activeIds) {
+      try {
+        await firstValueFrom(this.consultationService.closeConsultation(cid));
+      } catch {
+        // Logout below also purges all anonymous records server-side
+      }
+    }
+    await this.authService.logout();
+    await this.navCtrl.navigateRoot('/login');
   }
 
   loadDashboard(): void {

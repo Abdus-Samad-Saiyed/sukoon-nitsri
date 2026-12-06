@@ -105,11 +105,6 @@
                   {{ 'newRequest.continueWithDoctor' | translate }}
                 </button>
               }
-              @if (doctors().length > 0) {
-                <button class="secondary-action" (click)="skipDoctorSelection()">
-                  {{ 'newRequest.skipDoctor' | translate }}
-                </button>
-              }
             </div>
           </div>
         }
@@ -350,6 +345,19 @@
               </ion-textarea>
             </div>
 
+            @if (anonymousMode()) {
+              <div class="comment-section">
+                <label class="field-label" for="anon-nickname-input">Display alias (optional)</label>
+                <input
+                  id="anon-nickname-input"
+                  type="text"
+                  class="custom-field-input"
+                  maxlength="40"
+                  [(ngModel)]="nickname"
+                  placeholder="Leave blank for an auto-generated alias" />
+              </div>
+            }
+
             <div class="step-actions">
               <button
                 class="primary-action"
@@ -358,6 +366,8 @@
                 @if (isSubmitting()) {
                   <ion-spinner name="crescent"></ion-spinner>
                   {{ 'newRequest.submitting' | translate }}
+                } @else if (anonymousMode()) {
+                  Start Anonymous Session
                 } @else {
                   {{ 'newRequest.submitRequest' | translate }}
                 }

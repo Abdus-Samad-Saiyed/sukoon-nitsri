@@ -33,6 +33,7 @@ export class LiveKitAdapter implements VideoCallImpl {
   readonly isScreenShareEnabled$: Observable<boolean> = this.inner.isScreenShareEnabled$;
   readonly error$: Observable<string> = this.inner.error$;
   readonly removedByServer$: Observable<void> = this.inner.removedByServer$;
+  readonly audioPlaybackBlocked$: Observable<boolean> = this.inner.audioPlaybackBlocked$;
 
   connect(config: VideoCallConfig, deviceIds?: VideoCallDeviceIds): Promise<void> {
     return this.inner.connect(
@@ -44,6 +45,10 @@ export class LiveKitAdapter implements VideoCallImpl {
 
   disconnect(): Promise<void> {
     return this.inner.disconnect();
+  }
+
+  startAudio(): Promise<void> {
+    return this.inner.startAudio();
   }
 
   enableCamera(enable: boolean): Promise<void> {

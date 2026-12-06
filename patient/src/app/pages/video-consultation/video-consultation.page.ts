@@ -92,6 +92,7 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
   showChat = signal(false);
   unreadCount = signal(0);
   chatAvailable = signal(true);
+  audioPlaybackBlocked = signal(false);
   phase = signal<'lobby' | 'connecting' | 'in-call'>('lobby');
   messages = signal<Message[]>([]);
   isLoadingMore = signal(false);
@@ -375,6 +376,21 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
         this.showToast(error);
         this.cdr.markForCheck();
       });
+
+    this.videoCallService.audioPlaybackBlocked$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(blocked => {
+        this.audioPlaybackBlocked.set(blocked);
+        this.cdr.markForCheck();
+      });
+  }
+
+  async unlockAudio(): Promise<void> {
+    try {
+      await this.videoCallService.startAudio();
+    } catch {
+      // ignore
+    }
   }
 
   async joinRoom(): Promise<void> {

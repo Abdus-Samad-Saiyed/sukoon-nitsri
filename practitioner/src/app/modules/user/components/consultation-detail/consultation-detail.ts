@@ -107,7 +107,6 @@ import { TranslationService } from '../../../../core/services/translation.servic
     Select,
     AppointmentFormModal,
     ReminderFormModal,
-    ReminderCard,
     ContactPicker,
     ModalComponent,
     LocalDatePipe,
@@ -1398,7 +1397,7 @@ export class ConsultationDetail implements OnInit, OnDestroy {
 
     const notes = this.closeConsultationNotes.value;
     const saveNotes$: Observable<Consultation | null> =
-      notes !== (consultation.notes || '')
+      !consultation.temporary && notes !== (consultation.notes || '')
         ? this.consultationService.updateConsultation(this.consultationId, {
             notes,
           })
