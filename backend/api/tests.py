@@ -222,7 +222,7 @@ class AnonymousSessionViewTests(TenantTestCase):
 
         c1_token = str(TenantRefreshToken.for_user(self.counsellor).access_token)
         dash_resp = self.client.get(
-            "/api/dashboard/practitioner/",
+            "/api/dashboard/",
             HTTP_AUTHORIZATION=f"Bearer {c1_token}",
         )
         self.assertEqual(dash_resp.status_code, 200, dash_resp.content)
