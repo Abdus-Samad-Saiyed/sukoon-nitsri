@@ -75,11 +75,11 @@ class AnonymousSessionViewTests(TenantTestCase):
         self.assertFalse(consultation.temporary)
 
         # Student can also start an immediate call inside an existing chat consultation
-        self.client.force_login(anon_user)
         call_resp = self.client.post(
             f"/api/user/consultations/{consultation.pk}/call/",
             data={},
             content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {payload['access']}",
         )
         self.assertEqual(call_resp.status_code, 200, call_resp.content)
         call_data = call_resp.json()
