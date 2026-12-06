@@ -220,16 +220,25 @@ class AnonymousSessionViewTests(TenantTestCase):
         aid = payload["appointment_id"]
         self.assertIsNotNone(aid)
 
-        self.client.force_authenticate(user=self.counsellor)
-        dash_resp = self.client.get("/api/dashboard/practitioner/")
+        c1_token = str(TenantRefreshToken.for_user(self.counsellor).access_token)
+        dash_resp = self.client.get(
+            "/api/dashboard/practitioner/",
+            HTTP_AUTHORIZATION=f"Bearer {c1_token}",
+        )
         self.assertEqual(dash_resp.status_code, 200, dash_resp.content)
         overdue_ids = [c["id"] for c in dash_resp.json()["overdue_consultations"]]
         self.assertIn(cid, overdue_ids)
 
-        claim_resp = self.client.post(f"/api/consultations/{cid}/claim/")
+        claim_resp = self.client.post(
+            f"/api/consultations/{cid}/claim/",
+            HTTP_AUTHORIZATION=f"Bearer {c1_token}",
+        )
         self.assertEqual(claim_resp.status_code, 200, claim_resp.content)
 
-        appts_resp = self.client.get(f"/api/consultations/{cid}/appointments/")
+        appts_resp = self.client.get(
+            f"/api/consultations/{cid}/appointments/",
+            HTTP_AUTHORIZATION=f"Bearer {c1_token}",
+        )
         self.assertEqual(appts_resp.status_code, 200, appts_resp.content)
         appts = appts_resp.json()["results"] if isinstance(appts_resp.json(), dict) else appts_resp.json()
         self.assertTrue(any(a["id"] == aid and a["can_join"] is True for a in appts))

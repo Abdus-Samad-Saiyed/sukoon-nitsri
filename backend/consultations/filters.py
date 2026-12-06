@@ -10,7 +10,7 @@ from .models import (
     Request,
 )
 from .utils import appointment_active_q
-from django.db.models import Exists, OuterRef, Subquery, Value
+from django.db.models import Exists, OuterRef, Q, Subquery, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
