@@ -11,8 +11,7 @@ export const redirectIfAuthenticated: CanMatchFn = () => {
   const router = inject(Router);
 
   if (token) {
-    router.navigate([`/${RoutePaths.USER}`]);
-    return false;
+    return router.createUrlTree([`/${RoutePaths.USER}`]);
   }
 
   return true;
@@ -23,8 +22,7 @@ export const redirectIfUnauthenticated: CanMatchFn = () => {
   const router = inject(Router);
 
   if (!token) {
-    router.navigate([`/${RoutePaths.AUTH}`]);
-    return false;
+    return router.createUrlTree([`/${RoutePaths.AUTH}`]);
   }
 
   return true;

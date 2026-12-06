@@ -187,7 +187,7 @@ export const appConfig: ApplicationConfig = {
     }),
     provideServiceWorker('custom-sw.js', {
       enabled: !isDevMode(),
-      registrationStrategy: 'registerWhenStable:30000',
+      registrationStrategy: 'registerImmediately',
     }),
     provideHttpClient(withFetch(), withInterceptors([authInterceptor])),
     {

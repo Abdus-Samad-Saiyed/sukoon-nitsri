@@ -39,7 +39,7 @@
           },
           "configurations": {
             "production": {
-              "baseHref": "/practitioner/",
+              "baseHref": "/counsellor/",
               "budgets": [
                 {
                   "type": "initial",

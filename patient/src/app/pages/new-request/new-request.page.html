@@ -197,7 +197,7 @@
                 </app-auth-form>
               </div>
             } @else {
-              <div class="choice-cards" [class.single-choice]="!registrationEnabled()">
+              <div class="choice-cards">
                 <!-- The card is no longer the click target: each one already
                      holds a real button doing the same thing, and nesting
                      buttons is invalid HTML. The action moved onto them. -->
@@ -216,6 +216,19 @@
                     <button type="button" class="secondary-action" (click)="setAuthMode('register')">{{ 'login.signUp' | translate }}</button>
                   </div>
                 }
+
+                <div class="choice-card">
+                  <ion-icon name="shield-checkmark-outline" aria-hidden="true"></ion-icon>
+                  <h3>Continue Anonymously</h3>
+                  <p>Submit this session request confidentially without an email or campus sign-in.</p>
+                  <button type="button" class="secondary-action" [disabled]="isSubmitting()" (click)="continueAnonymously()">
+                    @if (isSubmitting()) {
+                      <ion-spinner name="crescent"></ion-spinner>
+                    } @else {
+                      Continue Anonymously
+                    }
+                  </button>
+                </div>
               </div>
             }
           </div>

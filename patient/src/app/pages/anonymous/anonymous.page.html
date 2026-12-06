@@ -1,0 +1,200 @@
+<ion-content id="main-content" role="main" class="anonymous-content">
+  <div class="auth-card">
+    <app-auth-branding />
+    <div class="right-side">
+      <div class="right-content">
+        @if (sessionCreated(); as session) {
+          <div class="session-ready">
+            <div class="ready-badge">
+              <ion-icon name="shield-checkmark-outline" aria-hidden="true"></ion-icon>
+              <span>Confidential Session Active</span>
+            </div>
+            <h1>Welcome, {{ session.alias }}</h1>
+            <p class="subtitle">
+              Your anonymous counselling session has been created without collecting your email or identity.
+            </p>
+
+            <div class="return-link-card">
+              <p class="return-link-title">Save your private return link</p>
+              <p class="return-link-desc">
+                Keep this link private. Opening it within 24 hours lets you rejoin this conversation without signing up.
+              </p>
+              <div class="return-link-box">
+                <input
+                  type="text"
+                  readonly
+                  [value]="session.access_url"
+                  aria-label="Private anonymous return link"
+                  (focus)="$any($event.target).select()" />
+                <button type="button" class="copy-btn" (click)="copyReturnLink()">
+                  <ion-icon [name]="linkCopied() ? 'checkmark-outline' : 'clipboard-outline'" aria-hidden="true"></ion-icon>
+                  <span>{{ linkCopied() ? 'Copied' : 'Copy' }}</span>
+                </button>
+              </div>
+            </div>
+
+            <ion-button expand="block" shape="round" class="start-btn" (click)="enterSession()">
+              <ion-icon name="chatbubbles-outline" slot="start" aria-hidden="true"></ion-icon>
+              <span>{{ session.appointment_id ? 'View Scheduled Session' : 'Open Counselling Chat' }}</span>
+            </ion-button>
+          </div>
+        } @else {
+          <div class="anon-header">
+            <span class="privacy-pill">
+              <ion-icon name="shield-outline" aria-hidden="true"></ion-icon>
+              <span>No Email or ID Required</span>
+            </span>
+            <h1>Anonymous Support Session</h1>
+            <p class="subtitle">
+              Speak confidentially with the NIT Srinagar Counselling Team. Only the alias and note you choose are shared.
+            </p>
+          </div>
+
+          @if (existingSessionAvailable()) {
+            <div class="existing-banner">
+              <p>You already have an active anonymous session on this device.</p>
+              <button type="button" class="existing-btn" (click)="continueExistingSession()">
+                Return to active session →
+              </button>
+            </div>
+          }
+
+          <div class="mode-tabs" role="tablist" aria-label="Anonymous session mode">
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="mode() === 'immediate'"
+              class="mode-tab"
+              [class.mode-tab--active]="mode() === 'immediate'"
+              (click)="selectMode('immediate')">
+              <ion-icon name="chatbubbles-outline" aria-hidden="true"></ion-icon>
+              <span>Immediate Chat</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="mode() === 'schedule'"
+              class="mode-tab"
+              [class.mode-tab--active]="mode() === 'schedule'"
+              (click)="selectMode('schedule')">
+              <ion-icon name="calendar-outline" aria-hidden="true"></ion-icon>
+              <span>Book Time Slot</span>
+            </button>
+          </div>
+
+          <div class="anon-form">
+            <label class="field-label" id="anon-alias-label">Display alias (optional)</label>
+            <ion-item lines="full" class="input-item">
+              <ion-icon name="person-outline" slot="start" aria-hidden="true"></ion-icon>
+              <ion-input
+                aria-labelledby="anon-alias-label"
+                [(ngModel)]="nickname"
+                maxlength="40"
+                placeholder="Leave blank for an auto-generated alias">
+              </ion-input>
+            </ion-item>
+
+            @if (mode() === 'schedule') {
+              @if (isLoadingReasons()) {
+                <div class="loading-row">
+                  <ion-spinner name="crescent"></ion-spinner>
+                  <span>Loading session types...</span>
+                </div>
+              } @else if (scheduleReasons().length === 0) {
+                <p class="helper-warn">No bookable slots are open right now. Please use Immediate Chat.</p>
+              } @else {
+                <label class="field-label">Session type</label>
+                <div class="pill-group">
+                  @for (reason of scheduleReasons(); track reason.id) {
+                    <button
+                      type="button"
+                      class="choice-pill"
+                      [class.choice-pill--selected]="selectedReasonId() === reason.id"
+                      (click)="selectScheduleReason(reason.id)">
+                      {{ reason.name }} ({{ reason.duration }}m)
+                    </button>
+                  }
+                </div>
+
+                @if (doctors().length > 0) {
+                  <label class="field-label" for="anon-counsellor-select">Counsellor preference</label>
+                  <select
+                    id="anon-counsellor-select"
+                    class="native-select"
+                    [value]="selectedDoctorId() ?? ''"
+                    (change)="onDoctorChange($any($event.target).value)">
+                    <option value="">Any available campus counsellor</option>
+                    @for (doc of doctors(); track doc.id) {
+                      <option [value]="doc.pk ?? doc.id">
+                        {{ doc.first_name }} {{ doc.last_name }}
+                      </option>
+                    }
+                  </select>
+                }
+
+                <label class="field-label">Choose an upcoming time slot (IST)</label>
+                @if (isLoadingSlots()) {
+                  <div class="loading-row">
+                    <ion-spinner name="crescent"></ion-spinner>
+                    <span>Checking counsellor availability...</span>
+                  </div>
+                } @else if (slots().length === 0) {
+                  <p class="helper-warn">No upcoming slots available right now. Switch to Immediate Chat above.</p>
+                } @else {
+                  <div class="slots-grid">
+                    @for (slot of slots(); track slot.date + slot.start_time + slot.user_id) {
+                      <button
+                        type="button"
+                        class="slot-chip"
+                        [class.slot-chip--selected]="isSlotSelected(slot)"
+                        (click)="selectSlot(slot)">
+                        {{ formatSlotLabel(slot) }}
+                      </button>
+                    }
+                  </div>
+                }
+              }
+            }
+
+            <label class="field-label" id="anon-comment-label">What brings you here today? (optional)</label>
+            <div class="textarea-wrap">
+              <ion-textarea
+                aria-labelledby="anon-comment-label"
+                [(ngModel)]="comment"
+                [rows]="3"
+                maxlength="2000"
+                placeholder="Share a brief note for your counsellor if you wish...">
+              </ion-textarea>
+            </div>
+
+            @if (errorMessage()) {
+              <p class="error-banner" role="alert">{{ errorMessage() }}</p>
+            }
+
+            <ion-button
+              expand="block"
+              shape="round"
+              class="start-btn"
+              [disabled]="!canSubmit()"
+              (click)="startSession()">
+              @if (isSubmitting()) {
+                <ion-spinner name="crescent" class="btn-spinner"></ion-spinner>
+                <span>Creating private session...</span>
+              } @else {
+                <ion-icon name="shield-checkmark-outline" slot="start" aria-hidden="true"></ion-icon>
+                <span>{{ mode() === 'schedule' ? 'Book Anonymous Session' : 'Start Anonymous Chat' }}</span>
+              }
+            </ion-button>
+
+            <button type="button" class="sign-in-alt" (click)="goToLogin()">
+              Have a campus account? Sign in instead
+            </button>
+          </div>
+        }
+
+        <app-pwa-install-prompt></app-pwa-install-prompt>
+        <app-role-switch></app-role-switch>
+      </div>
+    </div>
+  </div>
+</ion-content>

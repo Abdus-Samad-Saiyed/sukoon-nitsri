@@ -2,10 +2,10 @@ import { Injectable } from '@angular/core';
 import {
   CanActivate,
   ActivatedRouteSnapshot,
+  Router,
   RouterStateSnapshot,
   UrlTree,
 } from '@angular/router';
-import { NavController } from '@ionic/angular';
 import { AuthService } from '../services/auth.service';
 
 @Injectable({
@@ -14,7 +14,7 @@ import { AuthService } from '../services/auth.service';
 export class FirstLoginGuard implements CanActivate {
   constructor(
     private authService: AuthService,
-    private navCtrl: NavController,
+    private router: Router,
   ) {}
 
   async canActivate(
@@ -36,8 +36,7 @@ export class FirstLoginGuard implements CanActivate {
     }
 
     if (user.is_first_login) {
-      this.navCtrl.navigateRoot('/onboarding');
-      return false;
+      return this.router.createUrlTree(['/onboarding']);
     }
 
     return true;

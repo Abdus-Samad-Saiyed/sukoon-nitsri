@@ -1,7 +1,6 @@
 import { Injectable } from '@angular/core';
-import { ActivatedRouteSnapshot, CanActivate, RouterStateSnapshot, UrlTree } from '@angular/router';
+import { ActivatedRouteSnapshot, CanActivate, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { NavController } from '@ionic/angular';
 
 import { AuthService } from '../services/auth.service';
 import { EncryptionService } from '../services/encryption.service';
@@ -11,7 +10,7 @@ export class EncryptionGuard implements CanActivate {
   constructor(
     private authService: AuthService,
     private encryptionService: EncryptionService,
-    private navCtrl: NavController,
+    private router: Router,
   ) {}
 
   async canActivate(
@@ -39,8 +38,7 @@ export class EncryptionGuard implements CanActivate {
       }
       const hasLocal = await this.encryptionService.hasLocalKey(user.pk);
       if (!hasLocal) {
-        this.navCtrl.navigateRoot('/activate-encryption');
-        return false;
+        return this.router.createUrlTree(['/activate-encryption']);
       }
     } catch {
       return true;

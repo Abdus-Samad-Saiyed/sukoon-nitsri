@@ -16,6 +16,7 @@ import { LanguageSelectorComponent } from "../../shared/components/language-sele
 import { AuthBrandingComponent } from '../../shared/components/auth-branding/auth-branding.component';
 import { AuthFormComponent } from '../../shared/components/auth-form/auth-form.component';
 import { RoleSwitchComponent } from '../../shared/components/role-switch/role-switch.component';
+import { PwaInstallPromptComponent } from '../../shared/components/pwa-install-prompt/pwa-install-prompt.component';
 
 @Component({
   selector: "app-login",
@@ -30,6 +31,7 @@ import { RoleSwitchComponent } from '../../shared/components/role-switch/role-sw
     AuthBrandingComponent,
     AuthFormComponent,
     RoleSwitchComponent,
+    PwaInstallPromptComponent,
   ],
 })
 export class LoginPage implements OnInit {
@@ -105,6 +107,10 @@ export class LoginPage implements OnInit {
     this.navCtrl.navigateForward("/register", {
       queryParams: action ? { action } : {},
     });
+  }
+
+  goToAnonymous() {
+    this.navCtrl.navigateForward("/anonymous");
   }
 
   forgotPassword(identifier: string): void {

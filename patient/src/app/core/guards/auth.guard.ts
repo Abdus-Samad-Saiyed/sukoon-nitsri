@@ -1,7 +1,6 @@
 import { Injectable } from '@angular/core';
-import { CanActivate, ActivatedRouteSnapshot, RouterStateSnapshot, UrlTree } from '@angular/router';
+import { CanActivate, ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { AuthService } from '../services/auth.service';
-import { NavController } from '@ionic/angular';
 
 @Injectable({
   providedIn: 'root'
@@ -9,7 +8,7 @@ import { NavController } from '@ionic/angular';
 export class AuthGuard implements CanActivate {
   constructor(
     private authService: AuthService,
-    private navCtrl: NavController
+    private router: Router
   ) {}
 
   async canActivate(
@@ -29,7 +28,6 @@ export class AuthGuard implements CanActivate {
     // which is the only page that knows how to log in with it; the login page
     // only handles the email flow.
     const target = route.queryParams['auth'] ? '/verify-invite' : '/login';
-    this.navCtrl.navigateRoot(target, { queryParams: route.queryParams });
-    return false;
+    return this.router.createUrlTree([target], { queryParams: route.queryParams });
   }
 }

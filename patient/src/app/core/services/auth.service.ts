@@ -2,7 +2,19 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { BehaviorSubject, Observable, firstValueFrom, from, switchMap, tap, shareReplay, catchError, of } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { User, LoginRequest, LoginResponse, RegisterRequest, MagicLinkRequest, MagicLinkVerify, TokenAuthRequest, TokenAuthResponse } from '../models/user.model';
+import {
+  User,
+  LoginRequest,
+  LoginResponse,
+  RegisterRequest,
+  MagicLinkRequest,
+  MagicLinkVerify,
+  TokenAuthRequest,
+  TokenAuthResponse,
+  AnonymousSessionRequest,
+  AnonymousSessionResponse,
+  AnonymousSessionMeta,
+} from '../models/user.model';
 import { StorageService } from './storage.service';
 import { TranslationService } from './translation.service';
 import { PendingActionService } from './pending-action.service';
@@ -127,6 +139,31 @@ export class AuthService {
   loginWithToken(data: TokenAuthRequest): Observable<TokenAuthResponse> {
     return this.http.post<TokenAuthResponse>(`${this.apiUrl}/auth/token/`, data)
       .pipe(switchMap(response => this.storeTokens(response)));
+  }
+
+  startAnonymousSession(data: AnonymousSessionRequest): Observable<AnonymousSessionResponse> {
+    return this.http.post<AnonymousSessionResponse>(`${this.apiUrl}/auth/anonymous-session/`, data)
+      .pipe(
+        switchMap(async (response) => {
+          await this.saveAnonymousSessionMeta({
+            alias: response.alias,
+            access_url: response.access_url,
+            expires_at: response.expires_at,
+            consultation_id: response.consultation_id,
+            appointment_id: response.appointment_id,
+          });
+          await this.storeTokens(response);
+          return response;
+        })
+      );
+  }
+
+  async saveAnonymousSessionMeta(meta: AnonymousSessionMeta): Promise<void> {
+    await this.storage.set('sukoon_anon_meta', meta);
+  }
+
+  async getAnonymousSessionMeta(): Promise<AnonymousSessionMeta | null> {
+    return (await this.storage.get('sukoon_anon_meta')) || null;
   }
 
   /** Persist the tokens of any endpoint that signs the caller in. */

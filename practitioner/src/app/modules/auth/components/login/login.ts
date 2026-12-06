@@ -26,6 +26,7 @@ import { ErrorMessage } from '../../../../shared/components/error-message/error-
 import { LanguageSelector } from '../../../../shared/components/language-selector/language-selector';
 import { AuthBranding } from '../../../../shared/components/auth-branding/auth-branding';
 import { RoleSwitch } from '../../../../shared/components/role-switch/role-switch';
+import { PwaInstallPrompt } from '../../../../shared/components/pwa-install-prompt/pwa-install-prompt';
 import { UserService } from '../../../../core/services/user.service';
 import { ThemeService } from '../../../../core/services/theme.service';
 
@@ -47,6 +48,7 @@ interface LoginForm {
     LanguageSelector,
     AuthBranding,
     RoleSwitch,
+    PwaInstallPrompt,
   ],
   templateUrl: './login.html',
   styleUrl: './login.scss',

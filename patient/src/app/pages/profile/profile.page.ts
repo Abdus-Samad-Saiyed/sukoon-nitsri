@@ -23,7 +23,8 @@ import { EncryptionService } from '../../core/services/encryption.service';
 import { UserWebSocketService } from '../../core/services/user-websocket.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { TranslationService } from '../../core/services/translation.service';
-import { User } from '../../core/models/user.model';
+import { PwaInstallService } from '../../core/services/pwa-install.service';
+import { AnonymousSessionMeta, User } from '../../core/models/user.model';
 import { AppHeaderComponent } from '../../shared/app-header/app-header.component';
 import { AppFooterComponent } from '../../shared/app-footer/app-footer.component';
 
@@ -61,9 +62,12 @@ interface ProfileMenuItem {
 export class ProfilePage implements OnInit {
   private t = inject(TranslationService);
   private deeplinkService = inject(DeeplinkService);
+  private pwaInstall = inject(PwaInstallService);
   @ViewChild('avatarFileInput') avatarFileInput!: ElementRef<HTMLInputElement>;
 
   currentUser: User | null = null;
+  anonMeta: AnonymousSessionMeta | null = null;
+  anonLinkCopied = false;
   showEditModal = false;
   editedUser: Partial<User> = {};
   isUploadingAvatar = false;
@@ -78,6 +82,13 @@ export class ProfilePage implements OnInit {
 
   get profileMenuItems(): ProfileMenuItem[] {
     const items: ProfileMenuItem[] = [];
+    if (!this.pwaInstall.isInstalled()) {
+      items.push({
+        title: 'Install Sukoon App',
+        icon: 'download-outline',
+        action: 'install-pwa',
+      });
+    }
     if (this.encryptionEnabled) {
       if (this.encryptionKeyLoaded) {
         items.push({
@@ -132,8 +143,13 @@ export class ProfilePage implements OnInit {
   }
 
   loadUserProfile() {
-    this.authService.currentUser$.subscribe(user => {
+    this.authService.currentUser$.subscribe(async user => {
       this.currentUser = user;
+      if (user?.temporary) {
+        this.anonMeta = await this.authService.getAnonymousSessionMeta();
+      } else {
+        this.anonMeta = null;
+      }
       if (user) {
         this.editedUser = {
           mobile_phone_number: user.mobile_phone_number,
@@ -144,6 +160,24 @@ export class ProfilePage implements OnInit {
         this.refreshEncryptionStatus();
       }
     });
+  }
+
+  async copyAnonLink() {
+    const url = this.anonMeta?.access_url;
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      this.anonLinkCopied = true;
+      const toast = await this.toastCtrl.create({
+        message: 'Private return link copied to clipboard.',
+        duration: 2200,
+        position: 'top',
+        color: 'success',
+      });
+      await toast.present();
+    } catch {
+      // Ignore copy error
+    }
   }
 
   loadConfig() {
@@ -191,6 +225,10 @@ export class ProfilePage implements OnInit {
           break;
         case 'change-server':
           this.confirmChangeServer();
+          break;
+        case 'install-pwa':
+          this.pwaInstall.reopen();
+          this.pwaInstall.promptInstall();
           break;
       }
     }

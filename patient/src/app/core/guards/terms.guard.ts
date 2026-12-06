@@ -2,11 +2,11 @@ import { Injectable } from '@angular/core';
 import {
   CanActivate,
   ActivatedRouteSnapshot,
+  Router,
   RouterStateSnapshot,
   UrlTree,
 } from '@angular/router';
 import { AuthService } from '../services/auth.service';
-import { NavController } from '@ionic/angular';
 import { firstValueFrom } from 'rxjs';
 
 @Injectable({
@@ -15,7 +15,7 @@ import { firstValueFrom } from 'rxjs';
 export class TermsGuard implements CanActivate {
   constructor(
     private authService: AuthService,
-    private navCtrl: NavController
+    private router: Router
   ) {}
 
   async canActivate(
@@ -25,7 +25,7 @@ export class TermsGuard implements CanActivate {
     await this.authService.authReady;
 
     const user = this.authService.currentUserValue;
-    if (!user) {
+    if (!user || user.temporary) {
       return true;
     }
 
@@ -49,7 +49,6 @@ export class TermsGuard implements CanActivate {
       return true;
     }
 
-    this.navCtrl.navigateRoot('/terms');
-    return false;
+    return this.router.createUrlTree(['/terms']);
   }
 }

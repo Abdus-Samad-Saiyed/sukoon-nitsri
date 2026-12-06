@@ -869,7 +869,7 @@ CONSTANCE_CONFIG = {
         gettext_noop("Automatically delete temporary users with no future appointments"),
     ),
     "temporary_participant_token_expiry_hours": (
-        1,
+        24,
         gettext_noop("Hours before a temporary participant access token expires"),
     ),
     "disable_password_login": (

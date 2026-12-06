@@ -12,5 +12,12 @@ registerLocaleData(localeDe);
 registerLocaleData(localeEs);
 registerLocaleData(localeIt);
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    (window as unknown as { __deferredInstallPrompt?: Event }).__deferredInstallPrompt = event;
+  });
+}
+
 bootstrapApplication(App, appConfig)
   .catch((err) => console.error(err));

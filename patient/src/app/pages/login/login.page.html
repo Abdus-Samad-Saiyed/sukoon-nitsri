@@ -17,6 +17,14 @@
 
         <app-language-selector></app-language-selector>
 
+        <div class="anon-entry">
+          <button type="button" class="anon-entry-btn" (click)="goToAnonymous()">
+            Or start an Anonymous Support Session →
+          </button>
+        </div>
+
+        <app-pwa-install-prompt></app-pwa-install-prompt>
+
         <app-role-switch></app-role-switch>
 
         @if (isNative && activeHost) {

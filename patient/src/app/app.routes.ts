@@ -38,6 +38,11 @@ export const routes: Routes = [
     canActivate: [mobileAppRequiredGuard],
   },
   {
+    path: 'anonymous',
+    loadComponent: () => import('./pages/anonymous/anonymous.page').then(m => m.AnonymousPage),
+    canActivate: [mobileAppRequiredGuard],
+  },
+  {
     path: 'register',
     loadComponent: () => import('./pages/register/register.page').then(m => m.RegisterPage),
     canActivate: [mobileAppRequiredGuard],
@@ -118,5 +123,9 @@ export const routes: Routes = [
   {
     path: 'confirm-visibility/:id',
     loadComponent: () => import('./pages/confirm-visibility/confirm-visibility.page').then(m => m.ConfirmVisibilityPage)
+  },
+  {
+    path: '**',
+    redirectTo: 'home',
   },
 ];

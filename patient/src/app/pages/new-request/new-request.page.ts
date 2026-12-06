@@ -15,7 +15,7 @@ import {
   ViewWillEnter
 } from '@ionic/angular/standalone';
 import { TranslatePipe } from '@ngx-translate/core';
-import { Subject, takeUntil } from 'rxjs';
+import { Subject, firstValueFrom, takeUntil } from 'rxjs';
 import { TranslationService } from '../../core/services/translation.service';
 import { DoctorService } from '../../core/services/doctor.service';
 import { ConsultationService, ConsultationRequestData } from '../../core/services/consultation.service';
@@ -408,6 +408,55 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   onAuthenticated(): void {
     this.authMode.set(null);
     this.currentStep.set(5);
+  }
+
+  async continueAnonymously(): Promise<void> {
+    const reason = this.selectedReason();
+    const slot = this.selectedSlot();
+    const doctor = this.selectedDoctor();
+
+    if (!reason) {
+      this.showToast(this.t.instant('newRequest.selectReasonWarning'), 'warning');
+      return;
+    }
+
+    this.isSubmitting.set(true);
+    const payload: {
+      reason_id: number;
+      expected_at?: string;
+      expected_with_id?: number | null;
+      comment?: string;
+    } = { reason_id: reason.id };
+
+    if (slot) {
+      payload.expected_at = `${slot.date}T${slot.start_time}+05:30`;
+    }
+    if (doctor) {
+      payload.expected_with_id = (doctor as any).pk ?? doctor.id;
+    }
+    if (this.comment.trim()) {
+      payload.comment = this.comment.trim();
+    }
+
+    try {
+      const response = await firstValueFrom(this.authService.startAnonymousSession(payload));
+      this.isSubmitting.set(false);
+      await this.showToast(
+        'Anonymous session created. Your private return link is saved at the top of your dashboard.',
+        'success'
+      );
+      if (!response.appointment_id && response.consultation_id) {
+        this.navCtrl.navigateRoot(['/home'], { queryParams: { openChat: response.consultation_id } });
+      } else {
+        this.navCtrl.navigateRoot(['/home'], { queryParams: { highlightRequest: response.request_id } });
+      }
+    } catch (error: any) {
+      this.isSubmitting.set(false);
+      this.showToast(
+        error?.error?.error || error?.error?.detail || this.t.instant('newRequest.submitError'),
+        'danger'
+      );
+    }
   }
 
   // Resetting a password does need another page, so the request is stashed and

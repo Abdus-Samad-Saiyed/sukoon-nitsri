@@ -269,7 +269,7 @@ def request_saved(sender, instance, created, **kwargs):
     Whenever a Request is created, trigger the celery task to process it.
     Only trigger for newly created requests with REQUESTED status.
     """
-    if created and instance.status == RequestStatus.requested:
+    if created and instance.status == RequestStatus.requested and not getattr(instance, "_skip_async_assignment", False):
         try:
             # Import the task here to avoid circular imports
             from .tasks import handle_request

@@ -941,15 +941,9 @@ app-search-bar {
 
   .choice-cards {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: var(--app-spacing-lg);
     margin-top: var(--app-spacing-xl);
-
-    &.single-choice {
-      grid-template-columns: 1fr;
-      max-width: 420px;
-      margin: var(--app-spacing-xl) auto 0;
-    }
   }
 
   .choice-card {

@@ -209,6 +209,13 @@ addIcons({
   'shield-outline': shieldOutline,
 });
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    (window as unknown as { __deferredInstallPrompt?: Event }).__deferredInstallPrompt = event;
+  });
+}
+
 bootstrapApplication(AppComponent, {
   providers: [
     { provide: RouteReuseStrategy, useClass: IonicRouteStrategy },
@@ -240,7 +247,7 @@ bootstrapApplication(AppComponent, {
       // the latest build, so the SW's "new version available" flow is both
       // pointless and confusing — never register it there.
       enabled: !isDevMode() && !Capacitor.isNativePlatform(),
-      registrationStrategy: 'registerWhenStable:30000',
+      registrationStrategy: 'registerImmediately',
     }),
   ]
 }).catch(err => console.log(err));

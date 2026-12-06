@@ -32,6 +32,7 @@ urlpatterns = [
     path('auth/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('auth/token/verify/', TokenVerifyView.as_view(), name='token_verify'),
     path('auth/token/', views.AnonymousTokenAuthView.as_view(), name='anonymous_token_auth'),
+    path('auth/anonymous-session/', views.AnonymousSessionView.as_view(), name='anonymous_session'),
     path('auth/registration/', RegisterView.as_view(), name='rest_register'),
     path('auth/verify/', AccountVerifyView.as_view(), name='account_verify'),
     path('auth/verify/resend/', VerificationResendView.as_view(), name='account_verify_resend'),

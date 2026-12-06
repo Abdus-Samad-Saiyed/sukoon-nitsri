@@ -33,6 +33,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { TranslationService } from '../../../../core/services/translation.service';
 import { Auth } from '../../../../core/services/auth';
 import { LocalDatePipe } from '../../../../shared/pipes/local-date.pipe';
+import { PwaInstallPrompt } from '../../../../shared/components/pwa-install-prompt/pwa-install-prompt';
 
 @Component({
   selector: 'app-dashboard',
@@ -47,6 +48,7 @@ import { LocalDatePipe } from '../../../../shared/pipes/local-date.pipe';
     ConsultationRowItem,
     TranslatePipe,
     LocalDatePipe,
+    PwaInstallPrompt,
   ],
   providers: [DatePipe],
   templateUrl: './dashboard.html',

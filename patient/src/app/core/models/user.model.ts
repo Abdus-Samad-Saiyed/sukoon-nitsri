@@ -94,3 +94,33 @@ export interface TokenAuthResponse {
   message?: string;
   error?: string;
 }
+
+export interface AnonymousSessionRequest {
+  nickname?: string;
+  reason_id?: number;
+  expected_at?: string;
+  expected_with_id?: number | null;
+  comment?: string;
+}
+
+export interface AnonymousSessionResponse {
+  access: string;
+  refresh: string;
+  user_id: number;
+  tenant_id?: string;
+  alias: string;
+  auth_token: string;
+  access_url: string;
+  expires_at: string;
+  request_id: number;
+  consultation_id: number;
+  appointment_id: number | null;
+}
+
+export interface AnonymousSessionMeta {
+  alias: string;
+  access_url: string;
+  expires_at: string;
+  consultation_id: number;
+  appointment_id: number | null;
+}

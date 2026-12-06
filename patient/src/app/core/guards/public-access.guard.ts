@@ -1,6 +1,5 @@
 import { Injectable } from '@angular/core';
-import { CanActivate, ActivatedRouteSnapshot, RouterStateSnapshot, UrlTree } from '@angular/router';
-import { NavController } from '@ionic/angular';
+import { CanActivate, ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../services/auth.service';
 
@@ -10,7 +9,7 @@ import { AuthService } from '../services/auth.service';
 export class PublicAccessGuard implements CanActivate {
   constructor(
     private authService: AuthService,
-    private navCtrl: NavController
+    private router: Router
   ) {}
 
   async canActivate(
@@ -29,7 +28,6 @@ export class PublicAccessGuard implements CanActivate {
     }
 
     const target = route.queryParams['auth'] ? '/verify-invite' : '/login';
-    this.navCtrl.navigateRoot(target, { queryParams: route.queryParams });
-    return false;
+    return this.router.createUrlTree([target], { queryParams: route.queryParams });
   }
 }

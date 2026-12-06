@@ -19,7 +19,7 @@ import { ConsultationWebSocketService } from '../../core/services/consultation-w
 import { EncryptionService } from '../../core/services/encryption.service';
 import { UserWebSocketService } from '../../core/services/user-websocket.service';
 import { WebSocketState } from '../../core/models/websocket.model';
-import { User } from '../../core/models/user.model';
+import { AnonymousSessionMeta, User } from '../../core/models/user.model';
 import { AppHeaderComponent } from '../../shared/app-header/app-header.component';
 import { AppFooterComponent } from '../../shared/app-footer/app-footer.component';
 import { ConsultationRequest, Consultation, ConsultationMessage, Speciality, Appointment } from '../../core/models/consultation.model';
@@ -28,6 +28,7 @@ import { LocalDatePipe } from '../../shared/pipes/local-date.pipe';
 import { AppointmentInfoComponent } from '../../shared/components/appointment-info/appointment-info';
 import { ConsultationInfoComponent } from '../../shared/components/consultation-info/consultation-info';
 import { MessageListComponent, Message, SendMessageData, EditMessageData, DeleteMessageData } from '../../shared/components/message-list/message-list';
+import { PwaInstallPromptComponent } from '../../shared/components/pwa-install-prompt/pwa-install-prompt.component';
 
 interface RequestStatus {
   label: string;
@@ -53,6 +54,7 @@ interface RequestStatus {
     AppointmentInfoComponent,
     ConsultationInfoComponent,
     MessageListComponent,
+    PwaInstallPromptComponent,
   ]
 })
 export class HomePage implements OnInit, OnDestroy {
@@ -64,6 +66,8 @@ export class HomePage implements OnInit, OnDestroy {
   private chatConsultationPublicKey: string | null = null;
 
   currentUser = signal<User | null>(null);
+  anonMeta = signal<AnonymousSessionMeta | null>(null);
+  anonLinkCopied = signal(false);
   hasReasons = signal(false);
   nextAppointment = signal<Appointment | null>(null);
   requests = signal<ConsultationRequest[]>([]);
@@ -199,9 +203,32 @@ export class HomePage implements OnInit, OnDestroy {
   loadUserData(): void {
     this.authService.currentUser$
       .pipe(takeUntil(this.destroy$))
-      .subscribe(user => {
+      .subscribe(async user => {
         this.currentUser.set(user);
+        if (user?.temporary) {
+          this.anonMeta.set(await this.authService.getAnonymousSessionMeta());
+        } else {
+          this.anonMeta.set(null);
+        }
       });
+  }
+
+  async copyAnonReturnLink(): Promise<void> {
+    const url = this.anonMeta()?.access_url;
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      this.anonLinkCopied.set(true);
+      const toast = await this.toastController.create({
+        message: 'Private return link copied to clipboard.',
+        duration: 2200,
+        position: 'bottom',
+        color: 'success',
+      });
+      await toast.present();
+    } catch {
+      this.showError('Could not copy link automatically.');
+    }
   }
 
   loadDashboard(): void {

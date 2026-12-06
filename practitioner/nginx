@@ -12,16 +12,16 @@ server {
     server_name _;
     client_max_body_size 0;
 
+    # Service worker, manifest, and index.html - NEVER cache
+    location ~* ^/(index\.html|custom-sw\.js|ngsw-worker\.js|ngsw\.json|manifest\.webmanifest)$ {
+        add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" always;
+        expires off;
+    }
+
     # Static assets (JS, CSS, images, fonts) with caching
     location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
         expires 1y;
         add_header Cache-Control "public, immutable";
-    }
-
-    # index.html - NEVER cache
-    location = /index.html {
-        add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
-        expires off;
     }
 
     # API and WebSocket - no cache

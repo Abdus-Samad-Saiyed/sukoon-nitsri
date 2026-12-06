@@ -1,12 +1,17 @@
 from datetime import timedelta
+import secrets
+from zoneinfo import ZoneInfo
 
 from constance import config
-from consultations.models import Participant
+from consultations.assignments import AssignmentManager
+from consultations.models import Participant, Queue, Reason, Request, RequestStatus, Type
+from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.core import signing
 from django.db import transaction
 from django.shortcuts import render
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from drf_spectacular.utils import extend_schema
 from messaging.models import Message
 from rest_framework import status
@@ -343,3 +348,211 @@ class AnonymousTokenAuthView(APIView):
             },
             status=status.HTTP_401_UNAUTHORIZED,
         )
+
+
+class AnonymousSessionView(APIView):
+    """Create a temporary identity-free student session and consultation request.
+
+    Supports both immediate queue-backed counselling chat and scheduled anonymous
+    appointments using existing Reason / Queue / Appointment assignment handlers.
+    """
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [AnonymousTokenRateThrottle]
+
+    @extend_schema(
+        summary="Start Anonymous Counselling Session",
+        description=(
+            "Create a temporary account without email or phone, assign an "
+            "immediate queue chat or scheduled slot, and return JWT tokens "
+            "plus a private re-entry link."
+        ),
+        request={
+            "application/json": {
+                "type": "object",
+                "properties": {
+                    "nickname": {"type": "string", "maxLength": 40},
+                    "reason_id": {"type": "integer"},
+                    "expected_at": {"type": "string", "format": "date-time"},
+                    "expected_with_id": {"type": "integer", "nullable": True},
+                    "comment": {"type": "string", "maxLength": 2000},
+                },
+            }
+        },
+        responses={
+            201: {
+                "description": "Anonymous session created",
+                "content": {
+                    "application/json": {
+                        "example": {
+                            "access": "<jwt-access>",
+                            "refresh": "<jwt-refresh>",
+                            "user_id": 42,
+                            "alias": "Anonymous #A4F2",
+                            "access_url": "https://sukoon.campus-nexus.online/student/?auth=...",
+                            "request_id": 15,
+                            "consultation_id": 12,
+                            "appointment_id": None,
+                        }
+                    }
+                },
+            }
+        },
+    )
+    def post(self, request):
+        data = request.data if isinstance(request.data, dict) else {}
+
+        raw_nickname = str(data.get("nickname") or "").strip()
+        if len(raw_nickname) > 40:
+            raw_nickname = raw_nickname[:40].strip()
+        display_name = raw_nickname or f"Anonymous #{secrets.token_hex(2).upper()}"
+
+        comment = str(data.get("comment") or "").strip()
+        if len(comment) > 2000:
+            comment = comment[:2000]
+
+        reason = self._resolve_reason(data.get("reason_id"))
+        if reason is None:
+            return Response(
+                {"error": "No anonymous counselling session type is available right now."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        expected_at = None
+        expected_with = None
+        if reason.assignment_method == "appointment":
+            expected_at, dt_error = self._parse_expected_at(data.get("expected_at"))
+            if dt_error:
+                return Response({"error": dt_error}, status=status.HTTP_400_BAD_REQUEST)
+
+            raw_doctor_id = data.get("expected_with_id")
+            if raw_doctor_id is not None and raw_doctor_id != "":
+                try:
+                    expected_with = User.objects.get(
+                        pk=int(raw_doctor_id), is_practitioner=True, is_active=True
+                    )
+                except (ValueError, TypeError, User.DoesNotExist):
+                    return Response(
+                        {"error": "Selected counsellor is not available."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+        with transaction.atomic():
+            anon_user = User(
+                first_name=display_name,
+                last_name="",
+                email=None,
+                mobile_phone_number=None,
+                communication_method="manual",
+                temporary=True,
+                is_first_login=False,
+                is_active=True,
+                is_practitioner=False,
+                timezone=settings.TIME_ZONE or "Asia/Kolkata",
+            )
+            anon_user.set_unusable_password()
+            anon_user.save()
+
+            req = Request(
+                created_by=anon_user,
+                beneficiary=anon_user,
+                reason=reason,
+                expected_at=expected_at,
+                expected_with=expected_with,
+                type=Type.online,
+                comment=comment or None,
+                status=RequestStatus.requested,
+            )
+            req._skip_async_assignment = True
+            req.save()
+
+            with AssignmentManager(req) as assignment:
+                assignment.handler.process()
+
+            if req.status != RequestStatus.accepted or not req.consultation_id:
+                transaction.set_rollback(True)
+                return Response(
+                    {"error": req.refused_reason or "Could not create anonymous session."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            consultation = req.consultation
+            consultation.title = f"Anonymous Session — {reason.name}"
+            consultation.visible_by_patient = True
+            consultation.temporary = False
+            consultation.save(update_fields=["title", "visible_by_patient", "temporary"])
+
+            refresh = TenantRefreshToken.for_user(anon_user)
+
+        token_expiry_hours = int(config.temporary_participant_token_expiry_hours or 24)
+        issued_at = anon_user.verification_code_created_at or timezone.now()
+        expires_at = issued_at + timedelta(hours=token_expiry_hours)
+        base_url = (config.patient_base_url or "").rstrip("/")
+        access_url = (
+            f"{base_url}/?auth={anon_user.one_time_auth_token}"
+            if base_url
+            else f"/student/?auth={anon_user.one_time_auth_token}"
+        )
+
+        return Response(
+            {
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
+                "user_id": anon_user.id,
+                "tenant_id": refresh["tenant_id"],
+                "alias": display_name,
+                "auth_token": anon_user.one_time_auth_token,
+                "access_url": access_url,
+                "expires_at": expires_at.isoformat(),
+                "request_id": req.id,
+                "consultation_id": req.consultation_id,
+                "appointment_id": req.appointment_id,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    @staticmethod
+    def _resolve_reason(reason_id):
+        if reason_id not in (None, ""):
+            try:
+                return Reason.objects.get(pk=int(reason_id), is_active=True)
+            except (ValueError, TypeError, Reason.DoesNotExist):
+                return None
+
+        queue_reason = (
+            Reason.objects.filter(is_active=True, assignment_method="queue")
+            .order_by("id")
+            .first()
+        )
+        if queue_reason:
+            return queue_reason
+
+        team_queue, _ = Queue.objects.get_or_create(name="NIT Srinagar Counselling Team")
+        return Reason.objects.create(
+            name="Immediate Support Chat",
+            duration=30,
+            assignment_method="queue",
+            skip_doctor_selection=True,
+            queue_assignee=team_queue,
+            speciality=None,
+            is_active=True,
+        )
+
+    @staticmethod
+    def _parse_expected_at(raw_value):
+        if not raw_value:
+            return None, "Please pick an available time slot."
+        dt_value = parse_datetime(str(raw_value))
+        if dt_value is None:
+            return None, "Invalid date/time format for expected_at."
+
+        ist_tz = ZoneInfo("Asia/Kolkata")
+        if timezone.is_naive(dt_value):
+            aware_dt = dt_value.replace(tzinfo=ist_tz)
+        else:
+            aware_dt = dt_value.astimezone(ist_tz)
+
+        if aware_dt <= timezone.now():
+            return None, "Cannot book a time slot in the past."
+        return aware_dt, None

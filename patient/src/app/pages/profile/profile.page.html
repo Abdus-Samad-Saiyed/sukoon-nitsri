@@ -30,7 +30,12 @@
       </div>
       <div class="profile-identity">
         <h1 class="user-name">{{ currentUser?.first_name }} {{ currentUser?.last_name }}</h1>
-        @if (currentUser?.email) {
+        @if (currentUser?.temporary) {
+          <p class="user-email">
+            <ion-icon name="shield-checkmark-outline" aria-hidden="true"></ion-icon>
+            <span>Anonymous Session</span>
+          </p>
+        } @else if (currentUser?.email) {
           <p class="user-email">
             <ion-icon name="mail-outline" aria-hidden="true"></ion-icon>
             <span>{{ currentUser?.email }}</span>
@@ -39,6 +44,22 @@
       </div>
     </div>
 
+    @if (currentUser?.temporary) {
+      <section class="profile-card">
+        <h2 class="card-title">Anonymous Session</h2>
+        <p style="font-size: 0.88rem; color: #475569; margin: 0 0 12px; line-height: 1.45;">
+          No email, phone number, or campus ID is stored for this session.
+        </p>
+        @if (anonMeta?.access_url) {
+          <div class="card-actions">
+            <button class="primary-action" type="button" (click)="copyAnonLink()">
+              <ion-icon [name]="anonLinkCopied ? 'checkmark-outline' : 'clipboard-outline'" aria-hidden="true"></ion-icon>
+              <span>{{ anonLinkCopied ? 'Return Link Copied' : 'Copy Private Return Link' }}</span>
+            </button>
+          </div>
+        }
+      </section>
+    } @else {
     <section class="profile-card">
       <h2 class="card-title">{{ 'profile.personalInformation' | translate }}</h2>
 
@@ -122,6 +143,7 @@
         </button>
       </div>
     </section>
+    }
 
     <section class="profile-card profile-card--menu">
       <div class="menu-list">

@@ -142,4 +142,27 @@
       }
     }
   }
+
+  .anon-entry {
+    margin-top: 12px;
+    text-align: center;
+  }
+
+  .anon-entry-btn {
+    width: 100%;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px dashed #67e8f9;
+    background: #f0fdfa;
+    color: #0e7490;
+    font-size: 0.86rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+
+    &:hover {
+      background: #ecfeff;
+      border-color: #0e7490;
+    }
+  }
 }

@@ -245,6 +245,8 @@ class Command(BaseCommand):
             config.backend_base_url = f"https://{primary_domain}"
         if not config.default_phone_region:
             config.default_phone_region = "IN"
+        if int(config.temporary_participant_token_expiry_hours or 0) <= 1:
+            config.temporary_participant_token_expiry_hours = 24
 
     def _sync_email_provider(self):
         email_host = (os.getenv("EMAIL_HOST") or "").strip()
@@ -267,10 +269,18 @@ class Command(BaseCommand):
         self.stdout.write(f"{action} email MessagingProvider ({provider.from_email}).")
 
     def _cleanup_and_seed_counselling_data(self):
-        # Update placeholder upstream organisation name if still present
+        # Update placeholder upstream organisation name & address if still present
         Organisation.objects.filter(name="HealthBridge International").update(
             name="Sukoon @ NITSRI Counselling Cell",
+            street="NIT Srinagar Campus, Hazratbal",
             city="Srinagar",
+            postal_code="190006",
+            country="India",
+        )
+        Organisation.objects.filter(street="Rue Gabrielle-Perret-Gentil 4").update(
+            street="NIT Srinagar Campus, Hazratbal",
+            city="Srinagar",
+            postal_code="190006",
             country="India",
         )
 
@@ -298,8 +308,11 @@ class Command(BaseCommand):
                 f"Normalized {updated_practitioners} legacy practitioner profile(s)."
             )
 
-        # Ensure unified counselling team queue exists
+        # Ensure unified counselling team queue exists and all active counsellors belong to it
         team_queue, _ = Queue.objects.get_or_create(name="NIT Srinagar Counselling Team")
+        active_counsellors = User.objects.filter(is_practitioner=True, is_active=True)
+        for counsellor in active_counsellors:
+            QueueMembership.objects.get_or_create(queue=team_queue, user=counsellor)
 
         # Consolidate legacy medical queues into the unified counselling team
         legacy_queues = Queue.objects.filter(name__in=LEGACY_MEDICAL_NAMES)
@@ -334,7 +347,8 @@ class Command(BaseCommand):
         for old_title, new_title in LEGACY_APPOINTMENT_TITLES.items():
             Appointment.objects.filter(title=old_title).update(title=new_title)
 
-        # Seed default Sukoon session types if no active reasons remain
+        # Seed default Sukoon session types if no active reasons remain, and ensure an
+        # immediate queue-based support option exists for urgent/anonymous support.
         if not Reason.objects.filter(is_active=True).exists():
             for item in SUKOON_DEFAULT_REASONS:
                 Reason.objects.create(
@@ -347,6 +361,18 @@ class Command(BaseCommand):
                     is_active=True,
                 )
             self.stdout.write(self.style.SUCCESS("Seeded default Sukoon counselling session types."))
+        elif not Reason.objects.filter(is_active=True, assignment_method="queue").exists():
+            immediate = SUKOON_DEFAULT_REASONS[-1]
+            Reason.objects.create(
+                name=immediate["name"],
+                duration=immediate["duration"],
+                assignment_method=immediate["assignment_method"],
+                skip_doctor_selection=immediate["skip_doctor_selection"],
+                queue_assignee=team_queue,
+                speciality=None,
+                is_active=True,
+            )
+            self.stdout.write(self.style.SUCCESS("Added Immediate Support Chat queue reason."))
 
         # Ensure at least baseline weekday slots exist if none are configured yet
         if not BookingSlot.objects.exists():
