@@ -97,5 +97,8 @@ class TenantAwareTestRunner(DiscoverRunner):
 
     def setup_databases(self, **kwargs):
         result = super().setup_databases(**kwargs)
-        _drop_stale_test_tenants()
+        # SimpleTestCase-only runs do not create a database. In that case the
+        # default connection still points at the configured application DB.
+        if any(db.alias == connection.alias for db, _, _ in result):
+            _drop_stale_test_tenants()
         return result

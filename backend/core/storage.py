@@ -198,11 +198,13 @@ class EncryptedStorage(Storage):
         """Ciphertext of `content` under the current key, for encrypt_blobs."""
         return _EncryptingStream(content, name)
 
-    def replace_raw(self, name, content):
+    def replace_raw(self, name, content, *, after_copy=None):
         """Store `content` as the exact bytes of `name`, replacing it atomically.
 
         No encryption and no renaming: this is how encrypt_blobs rewrites a file
         in place. A crash leaves the old file or the new one, never a mix.
+        Callers reading the original can release their handle after the copy
+        so a filesystem that locks open files can replace the destination.
         """
         try:
             full_path = self.inner.path(name)
@@ -218,13 +220,16 @@ class EncryptedStorage(Storage):
                     tmp.write(chunk)
                 tmp.flush()
                 os.fsync(tmp.fileno())
+            if after_copy is not None:
+                after_copy()
             with suppress(FileNotFoundError):
                 # Keep the mode and the owner of the file being replaced, the
                 # command may not run as the same user as the application.
                 current = os.stat(full_path)
                 os.chmod(tmp_path, stat.S_IMODE(current.st_mode))
-                with suppress(PermissionError):
-                    os.chown(tmp_path, current.st_uid, current.st_gid)
+                if hasattr(os, "chown"):
+                    with suppress(PermissionError):
+                        os.chown(tmp_path, current.st_uid, current.st_gid)
             os.replace(tmp_path, full_path)
         except BaseException:
             with suppress(FileNotFoundError):

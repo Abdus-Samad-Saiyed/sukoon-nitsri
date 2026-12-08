@@ -203,5 +203,6 @@ class Command(BaseCommand):
                 storage.replace_raw(
                     name,
                     plaintext if decrypt else storage.encrypted_stream(plaintext, name),
+                    after_copy=plaintext.close,
                 )
         return True

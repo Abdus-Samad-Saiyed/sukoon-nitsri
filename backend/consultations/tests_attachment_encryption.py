@@ -195,7 +195,9 @@ class AttachmentAdminTests(_EncryptedAttachmentsBase):
 
         self.assertContains(consultation, self.download_url)
         self.assertContains(message, self.download_url)
-        self.assertEqual(self.client.get(self.download_url).status_code, 200)
+        download = self.client.get(self.download_url)
+        self.addCleanup(download.close)
+        self.assertEqual(download.status_code, 200)
 
     def test_download_view_requires_the_view_permission(self):
         staff = User.objects.create_user(email="staff@example.com", is_staff=True)

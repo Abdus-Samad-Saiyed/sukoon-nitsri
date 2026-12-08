@@ -428,12 +428,14 @@ class FilesystemEncryptionTests(_EncryptedStorageTestsMixin, SimpleTestCase):
 
     def test_rewrites_keep_the_file_mode(self):
         self.put_raw(ATTACHMENT, b"report")
-        os.chmod(os.path.join(self.location, ATTACHMENT), 0o640)
+        path = os.path.join(self.location, ATTACHMENT)
+        os.chmod(path, 0o640)
+        # Windows only applies the write bit when chmod is called.
+        expected_mode = os.stat(path).st_mode & 0o777
 
         self.run_command()
 
-        mode = os.stat(os.path.join(self.location, ATTACHMENT)).st_mode & 0o777
-        self.assertEqual(mode, 0o640)
+        self.assertEqual(os.stat(path).st_mode & 0o777, expected_mode)
 
     def test_ignores_leftovers_of_an_interrupted_rewrite(self):
         self.put_raw(ATTACHMENT, b"report")
