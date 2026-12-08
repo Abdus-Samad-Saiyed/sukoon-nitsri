@@ -270,8 +270,8 @@ const REPO_ROOT = process.env.REPO_ROOT;
 const PORTAL_DIR = path.join(REPO_ROOT, "portal");
 const STUDENT_DIR = path.join(REPO_ROOT, "patient", "www");
 const COUNSELLOR_DIR = path.join(REPO_ROOT, "practitioner", "dist", "practitioner", "browser");
-const STATIC_DIR = path.join(REPO_ROOT, "backend", "statics");
-const UPLOAD_DIR = path.join(REPO_ROOT, "backend", "uploads");
+const STATIC_DIR = path.join(REPO_ROOT, "data", "local", "statics");
+const UPLOAD_DIR = path.join(REPO_ROOT, "data", "local", "uploads");
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -753,12 +753,12 @@ function Start-NativeMode([string]$HostIp) {
     $env:BACKEND_BASE_URL = "http://${baseHost}:$Port"
     $env:PATIENT_BASE_URL = "http://${baseHost}:$Port/student"
     $env:PRACTITIONER_BASE_URL = "http://${baseHost}:$Port/counsellor"
-    $env:STATIC_ROOT = (Join-Path $RepoRoot "backend\statics") -replace "\\", "/"
-    $env:MEDIA_ROOT = (Join-Path $RepoRoot "backend\uploads") -replace "\\", "/"
+    $env:STATIC_ROOT = (Join-Path $LocalDir "statics") -replace "\\", "/"
+    $env:MEDIA_ROOT = (Join-Path $LocalDir "uploads") -replace "\\", "/"
     $env:SUPERUSER_EMAIL = "admin@example.com"
     $env:SUPERUSER_PASSWORD = "Test1234"
-    New-Item -ItemType Directory -Force -Path (Join-Path $RepoRoot "backend\uploads") | Out-Null
-    New-Item -ItemType Directory -Force -Path (Join-Path $RepoRoot "backend\statics") | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $LocalDir "uploads") | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $LocalDir "statics") | Out-Null
 
     Write-Info "Running Django migrations & static collection..."
     Invoke-NativePython $pyExe @("manage.py", "migrate", "--noinput")
