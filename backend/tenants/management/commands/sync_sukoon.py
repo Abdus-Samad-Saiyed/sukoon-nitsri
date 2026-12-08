@@ -219,6 +219,7 @@ class Command(BaseCommand):
     def _sync_constance(self):
         tenant_name = (os.getenv("TENANT_NAME") or "Sukoon @ NITSRI").strip()
         primary_domain = (os.getenv("TENANT_PRIMARY_DOMAIN") or "").strip()
+        backend_url = (os.getenv("BACKEND_BASE_URL") or "").strip()
         patient_url = (os.getenv("PATIENT_BASE_URL") or "").strip()
         practitioner_url = (os.getenv("PRACTITIONER_BASE_URL") or "").strip()
 
@@ -228,7 +229,9 @@ class Command(BaseCommand):
             config.patient_base_url = patient_url
         if practitioner_url:
             config.practitioner_base_url = practitioner_url
-        if primary_domain:
+        if backend_url:
+            config.backend_base_url = backend_url
+        elif primary_domain:
             config.backend_base_url = f"https://{primary_domain}"
         if not config.default_phone_region:
             config.default_phone_region = "IN"
