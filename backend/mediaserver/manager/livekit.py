@@ -52,14 +52,14 @@ class Main(BaseMediaserver):
         """Lazy initialization of client within async context"""
         if self._client is None:
             self._client = LiveKitAPI(
-                self.server.url, self.server.api_token, self.server.api_secret
+                self.server.api_url, self.server.api_token, self.server.api_secret
             )
         return self._client
 
     async def _test_connection_async(self):
         """Async implementation of test_connection"""
         async with LiveKitAPI(
-            url=self.server.url,
+            url=self.server.api_url,
             api_key=self.server.api_token,
             api_secret=self.server.api_secret,
         ) as client:
@@ -72,7 +72,7 @@ class Main(BaseMediaserver):
 
     async def _get_create_room(self, room_name: str):
         async with LiveKitAPI(
-            url=self.server.url,
+            url=self.server.api_url,
             api_key=self.server.api_token,
             api_secret=self.server.api_secret,
         ) as client:
@@ -136,7 +136,7 @@ class Main(BaseMediaserver):
         found in the room.
         """
         async with LiveKitAPI(
-            url=self.server.url,
+            url=self.server.api_url,
             api_key=self.server.api_token,
             api_secret=self.server.api_secret,
         ) as client:
@@ -184,7 +184,7 @@ class Main(BaseMediaserver):
         (already empty/torn down) lists no participants and removes nothing.
         """
         async with LiveKitAPI(
-            url=self.server.url,
+            url=self.server.api_url,
             api_key=self.server.api_token,
             api_secret=self.server.api_secret,
         ) as client:
@@ -218,7 +218,7 @@ class Main(BaseMediaserver):
         longer exists): removing someone who already left is not an error.
         """
         async with LiveKitAPI(
-            url=self.server.url,
+            url=self.server.api_url,
             api_key=self.server.api_token,
             api_secret=self.server.api_secret,
         ) as client:
@@ -239,7 +239,7 @@ class Main(BaseMediaserver):
     async def get_room_info(self, room_name: str):
         """Get information about a specific room"""
         async with LiveKitAPI(
-            url=self.server.url,
+            url=self.server.api_url,
             api_key=self.server.api_token,
             api_secret=self.server.api_secret,
         ) as client:
@@ -257,7 +257,7 @@ class Main(BaseMediaserver):
             options = {}
 
         async with LiveKitAPI(
-            url=self.server.url,
+            url=self.server.api_url,
             api_key=self.server.api_token,
             api_secret=self.server.api_secret,
         ) as client:
@@ -301,7 +301,7 @@ class Main(BaseMediaserver):
     async def stop_room_recording(self, egress_id: str) -> None:
         """Stop an ongoing recording"""
         async with LiveKitAPI(
-            url=self.server.url,
+            url=self.server.api_url,
             api_key=self.server.api_token,
             api_secret=self.server.api_secret,
         ) as client:

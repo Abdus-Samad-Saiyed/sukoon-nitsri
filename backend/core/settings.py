@@ -1576,6 +1576,8 @@ if BLOB_ENCRYPTION:
 # LiveKit Recording S3 Configuration.
 # Falls back to the generic S3_* settings so a single S3/MinIO can be configured
 # once; set these only to store recordings on a different bucket or server.
+LIVEKIT_URL = os.getenv("LIVEKIT_URL", "").strip()
+LIVEKIT_INTERNAL_URL = os.getenv("LIVEKIT_INTERNAL_URL", "").strip()
 LIVEKIT_S3_BUCKET_NAME = os.getenv("LIVEKIT_S3_BUCKET_NAME", S3_BUCKET_NAME)
 LIVEKIT_S3_ENDPOINT_URL = os.getenv("LIVEKIT_S3_ENDPOINT_URL", S3_ENDPOINT_URL)
 LIVEKIT_S3_ACCESS_KEY = os.getenv("LIVEKIT_S3_ACCESS_KEY", S3_ACCESS_KEY)

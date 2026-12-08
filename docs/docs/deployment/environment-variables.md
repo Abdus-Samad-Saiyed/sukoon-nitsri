@@ -115,6 +115,15 @@ Message attachments can be encrypted where they are stored, on the local filesys
 
 ## Call Recording
 
+### LiveKit endpoints
+
+| Variable | Purpose |
+| --- | --- |
+| `LIVEKIT_URL` | Browser-facing URL registered by `bootstrap_tenant` or `sync_sukoon`. Use a reachable HTTPS or WSS endpoint in production. |
+| `LIVEKIT_INTERNAL_URL` | Optional endpoint used by Django for health probes, mute, participant removal and recording. It applies only to the LiveKit server registered at `LIVEKIT_URL`. For the bundled Compose service, use `http://livekit:7880`. Leave it empty if Django should use the public endpoint. |
+
+The browser still connects to `LIVEKIT_URL` and then uses the ICE candidates advertised by LiveKit for media. A working signal connection by itself does not prove that audio and video flow. See [LiveKit ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/).
+
 Recordings are pushed to S3 by the media server. By default they reuse the `S3_*` settings above; set the `LIVEKIT_S3_*` variables only to store them on a different bucket or server.
 
 | Variable | Default | Description |

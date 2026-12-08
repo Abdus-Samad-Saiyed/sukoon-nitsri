@@ -2,6 +2,7 @@ import uuid
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.test import SimpleTestCase, override_settings
 from django_tenants.test.cases import TenantTestCase
 
 from .exceptions import NoMediaServerAvailable
@@ -31,6 +32,23 @@ def _selective_property(failing_pk):
     def _getter(self):
         return _AlwaysFail() if self.pk == failing_pk else _AlwaysOK()
     return property(_getter)
+
+
+@override_settings(
+    LIVEKIT_URL="http://localhost:7880/",
+    LIVEKIT_INTERNAL_URL="http://livekit:7880",
+)
+class LiveKitEndpointTests(SimpleTestCase):
+    def test_registered_server_uses_private_api_but_advertises_public_url(self):
+        server = Server(url="http://localhost:7880", type="livekit")
+        self.assertEqual(server.api_url, "http://livekit:7880")
+        self.assertFalse(Server._skips_reachability_probe(server, active_count=1))
+        with patch.object(type(server.instance), "_build_jwt", return_value="test-token"):
+            self.assertEqual(server.instance.user_test_info(None)["url"], server.url)
+
+    def test_private_api_does_not_override_other_livekit_servers(self):
+        server = Server(url="https://other.example.test", type="livekit")
+        self.assertEqual(server.api_url, server.url)
 
 
 class ServerPinningTests(TenantTestCase):

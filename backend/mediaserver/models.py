@@ -54,6 +54,17 @@ class Server(models.Model):
         return self.url
 
     @property
+    def api_url(self):
+        """Use the private endpoint only for the configured LiveKit instance."""
+        if (
+            self.type == "livekit"
+            and settings.LIVEKIT_INTERNAL_URL
+            and self.url.rstrip("/") == settings.LIVEKIT_URL.rstrip("/")
+        ):
+            return settings.LIVEKIT_INTERNAL_URL
+        return self.url
+
+    @property
     def module(self):
         return import_module(f"..manager.{self.type}", __name__)
 
@@ -77,7 +88,7 @@ class Server(models.Model):
         Deliberately limited to a lone server: as soon as several are declared,
         choosing between them is the whole point and each has to be probed.
         """
-        if not _is_loopback_url(server.url):
+        if server.api_url != server.url or not _is_loopback_url(server.url):
             return False
         if active_count is None:
             active_count = cls.objects.filter(is_active=True).count()
