@@ -1520,6 +1520,9 @@ class RequestSerializer(CustomFieldsMixin, serializers.ModelSerializer):
     appointment = serializers.SerializerMethodField()
     reason = ReasonSerializer(read_only=True)
     reason_id = serializers.IntegerField(write_only=True)
+    expected_at = serializers.DateTimeField(
+        required=False, allow_null=True, default_timezone=ZoneInfo("Asia/Kolkata")
+    )
     expected_with_id = serializers.IntegerField(
         write_only=True, required=False, allow_null=True
     )
@@ -1549,21 +1552,8 @@ class RequestSerializer(CustomFieldsMixin, serializers.ModelSerializer):
         if not value:
             return value
 
-        ist_tz = ZoneInfo("Asia/Kolkata")
-
-        if timezone.is_naive(value):
-            from datetime import datetime as dt
-            aware_dt = dt(
-                value.year, value.month, value.day,
-                value.hour, value.minute, value.second,
-                value.microsecond,
-                tzinfo=ist_tz,
-            )
-        else:
-            aware_dt = value.astimezone(ist_tz)
-
         now = timezone.now()
-        if aware_dt <= now:
+        if value <= now:
             raise serializers.ValidationError(
                 _("Cannot book a time slot in the past.")
             )
@@ -1571,7 +1561,7 @@ class RequestSerializer(CustomFieldsMixin, serializers.ModelSerializer):
         from .utils import get_booking_lead_minutes
 
         lead_minutes = get_booking_lead_minutes()
-        if lead_minutes > 0 and aware_dt <= now + timedelta(minutes=lead_minutes):
+        if lead_minutes > 0 and value <= now + timedelta(minutes=lead_minutes):
             raise serializers.ValidationError(
                 _(
                     "Please choose an upcoming time slot at least %(minutes)d minutes from now so a counsellor has time to respond."
@@ -1579,7 +1569,7 @@ class RequestSerializer(CustomFieldsMixin, serializers.ModelSerializer):
                 % {"minutes": lead_minutes}
             )
 
-        return aware_dt
+        return value
 
     def create(self, validated_data):
         reason_id = validated_data.pop("reason_id")

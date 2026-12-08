@@ -1,5 +1,5 @@
 import uuid
-from zoneinfo import ZoneInfo, available_timezones
+from zoneinfo import ZoneInfo
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
@@ -24,6 +24,7 @@ from core.storage import TenantUploadTo
 from .abstracts import ModelOwnerAbstract
 from .managers import UserManager
 from .phone import MAX_PHONE_LENGTH, normalize_phone_number
+from .timezones import default_user_timezone, user_timezone_choices
 from .validators import validate_phone_number
 from .verification import (
     MAX_VERIFICATION_ATTEMPTS,
@@ -250,8 +251,8 @@ class User(AbstractUser):
     )
     timezone = models.CharField(
         max_length=63,
-        choices=[(tz, tz) for tz in sorted(available_timezones())],
-        default=settings.TIME_ZONE,
+        choices=user_timezone_choices,
+        default=default_user_timezone,
         help_text="User timezone for displaying dates and times",
     )
     location = PlainLocationField(

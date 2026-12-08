@@ -199,80 +199,32 @@ class RequestTimezoneTest(TenantTestCase):
             is_active=True,
         )
 
-    def test_naive_datetime_converted_to_user_timezone(self):
-        """Test that naive datetime is correctly interpreted as user's timezone"""
-        # Create a mock request object
+    def validate_booking_time(self, value):
         from rest_framework.test import APIRequestFactory
-        factory = APIRequestFactory()
-        request = factory.post("/api/requests/")
+
+        request = APIRequestFactory().post("/api/requests/")
         request.user = self.patient
-
-        # Create a naive datetime (2026-03-15 14:00:00 - no timezone)
-        # This should be interpreted as 14:00 in the patient's timezone (Europe/Paris)
-        naive_dt = datetime(2026, 3, 15, 14, 0, 0)
-
-        # Prepare data for serializer
-        data = {
-            "expected_at": naive_dt,
-            "reason_id": self.reason.id,
-            "comment": "Test request",
-        }
-
-        # Create serializer with context
-        serializer = RequestSerializer(data=data, context={"request": request})
-        self.assertTrue(serializer.is_valid())
-
-        # Validate expected_at
-        validated_at = serializer.validated_data["expected_at"]
-
-        # The datetime should now be timezone-aware in Europe/Paris timezone
-        self.assertIsNotNone(validated_at.tzinfo)
-
-        # Expected: 2026-03-15 14:00:00 Paris time
-        # In UTC: 2026-03-15 13:00:00 (Paris is UTC+1 in March)
-        paris_tz = ZoneInfo("Europe/Paris")
-        expected_aware = datetime(2026, 3, 15, 14, 0, 0, tzinfo=paris_tz)
-
-        # Compare the UTC times
-        utc_tz = ZoneInfo('UTC')
-        self.assertEqual(
-            validated_at.astimezone(utc_tz),
-            expected_aware.astimezone(utc_tz),
+        serializer = RequestSerializer(
+            data={"expected_at": value, "reason_id": self.reason.pk},
+            context={"request": request},
         )
+        utc = ZoneInfo("UTC")
+        with (
+            timezone.override(ZoneInfo("Europe/Paris")),
+            patch("consultations.serializers.timezone.now", return_value=datetime(2026, 3, 1, tzinfo=utc)),
+        ):
+            self.assertTrue(serializer.is_valid(), serializer.errors)
+        return serializer.validated_data["expected_at"]
 
-    def test_utc_datetime_reinterpreted_as_user_timezone(self):
-        """Test that UTC datetime is reinterpreted as user's timezone"""
-        from rest_framework.test import APIRequestFactory
-        factory = APIRequestFactory()
-        request = factory.post("/api/requests/")
-        request.user = self.patient
+    def test_naive_booking_time_uses_campus_timezone(self):
+        validated = self.validate_booking_time("2026-03-15T14:00:00")
+        self.assertEqual(validated, datetime(2026, 3, 15, 8, 30, tzinfo=ZoneInfo("UTC")))
+        self.assertEqual(validated.tzinfo, ZoneInfo("Asia/Kolkata"))
 
-        # Create an aware datetime in UTC (14:00 UTC)
-        # This should be reinterpreted as 14:00 in user's timezone (Paris)
-        utc_tz = ZoneInfo('UTC')
-        utc_dt = datetime(2026, 3, 15, 14, 0, 0, tzinfo=utc_tz)
-
-        data = {
-            "expected_at": utc_dt,
-            "reason_id": self.reason.id,
-            "comment": "Test request",
-        }
-
-        serializer = RequestSerializer(data=data, context={"request": request})
-        self.assertTrue(serializer.is_valid())
-
-        validated_at = serializer.validated_data["expected_at"]
-
-        # The datetime should be reinterpreted as 14:00 in Paris timezone
-        paris_tz = ZoneInfo("Europe/Paris")
-        expected = datetime(2026, 3, 15, 14, 0, 0, tzinfo=paris_tz)
-
-        # Convert both to UTC for comparison
-        utc_tz = ZoneInfo('UTC')
-        self.assertEqual(
-            validated_at.astimezone(utc_tz),
-            expected.astimezone(utc_tz),
-        )
+    def test_utc_booking_time_preserves_original_instant(self):
+        validated = self.validate_booking_time("2026-03-15T14:00:00Z")
+        self.assertEqual(validated, datetime(2026, 3, 15, 14, 0, tzinfo=ZoneInfo("UTC")))
+        self.assertEqual(validated.tzinfo, ZoneInfo("Asia/Kolkata"))
 
 
 class AppointmentTimezoneTest(TenantTestCase):
