@@ -1,10 +1,10 @@
 # Deployment with Docker Compose
 
-This method deploys all HCW@Home services in Docker containers. It is the recommended approach for development, testing, and cloud environments.
+This method deploys Sukoon @ NITSRI in Docker containers. It is the recommended approach for development, testing, and cloud environments.
 
 ## Prerequisites
 
-- Docker Engine 20+ and Docker Compose v2
+- Docker Engine with a Compose plugin that supports up --wait
 - Minimum 2 GB RAM
 - A domain name (production) or `localhost` (development)
 
@@ -59,34 +59,34 @@ graph TD
 
 ## Quick Start
 
-### 1. Clone the repository
+### 1. Configure the environment
 
-```bash
-wget https://raw.githubusercontent.com/HCW-home/hcw/refs/heads/master/docker-compose.yml
-```
+Clone the Sukoon repository and copy deploy/.env.example to .env. Set the tenant hostname, Django and LiveKit secrets, database credentials, and the production superuser before the first launch. Keep LIVEKIT_URL reachable by browsers and LIVEKIT_INTERNAL_URL reachable by Django. The bundled LiveKit service uses http://livekit:7880 internally. Set the public URL to the TLS hostname served by deploy/nginx/host-sukoon.conf.
 
-### 2. Configure the environment
+### 2. Deploy and verify
 
-Copy the configuration file:
+Run the interactive helper from the repository root. The same helper accepts --skip-pull, --bootstrap and --yes to deploy an already checked-out revision to a new database unattended.
 
-```bash
-TAG=0.10.0 docker compose pull
-```
+~~~bash
+bash deploy/scripts/deploy.sh --skip-pull --scope all --bootstrap --yes
+~~~
 
-Then adjust the `environment:` blocks of `docker-compose.yml` to match your setup. The `api`, `celery`, `scheduler` and `migrate` services must all share the same database, Redis and secret key settings. See [Environment Variables](environment-variables.md) for the full reference.
+For an existing database, omit --bootstrap to retain its current provisioning. The helper waits for PostgreSQL and Redis, runs migrations, verifies the authenticated LiveKit room API during sync, and waits for healthy services and tenant routes. It exits with an error when those checks fail.
 
-!!! warning "Security"
-    Never use the default values for `DJANGOSECRET_KEY` in production. Generate a key with: `echo -n "your secret phrase" | sha256sum`
+The equivalent commands for a fresh database are:
 
-### 3. Start the services
+~~~bash
+docker compose build api admin patient practitioner
+docker compose up -d --wait db redis livekit
+docker compose run --rm --no-deps -T migrate
+docker compose run --rm --no-deps -T provision
+docker compose run --rm --no-deps -T sync
+docker compose up -d --wait api admin celery scheduler patient practitioner gateway
+~~~
 
-```bash
-docker compose up -d
-```
+The setup jobs are in the optional setup profile. Explicitly targeting each job with docker compose run executes it without enabling the profile for normal app starts.
 
-On first launch, the `migrate` service automatically applies database migrations.
-
-### 4. Create a tenant
+For a generic HCW deployment, you can provision each tenant manually as described below.
 
 HCW@Home uses multi-tenancy with PostgreSQL schema isolation. Each tenant has its own data, users, and configuration. Tenants are created via the Django shell.
 
@@ -109,7 +109,7 @@ docker compose exec api python3 manage.py tenant_command createsuperuser -s loca
 ### 5. Load test data (optional)
 
 ```bash
-docker compose exec api python manage.py loaddata initial/TestData.json
+docker compose exec api python manage.py tenant_command loaddata --schema=sukoon initial/TestData.json
 ```
 
 This creates test users (password: `Test1234`). See the [README](https://github.com/HCW-home/hcw) for the full list.

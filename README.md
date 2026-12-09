@@ -169,6 +169,8 @@ This part will coming soon.
 
 ### Running in development
 
+For Sukoon verification, the [audit and handoff](docs/docs/development/sukoon-audit.md) lists the native and Docker checks, the booking flow, and how to run the smoke script against a disposable tenant.
+
 All four processes (Django backend, Celery worker, practitioner frontend, patient frontend) can be launched in a single terminal via [honcho](https://honcho.readthedocs.io) and the `Procfile` at the repo root.
 
 **Prerequisites**

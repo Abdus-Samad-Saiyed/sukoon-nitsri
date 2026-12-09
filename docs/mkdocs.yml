@@ -126,6 +126,7 @@ nav:
     - Advanced Options: admin/advanced-options.md
   - Development:
     - Guidelines: development/guidelines.md
+    - Sukoon Audit and Handoff: development/sukoon-audit.md
   - Deployment:
     - Docker Compose: deployment/docker-compose.md
     - Debian Packages: deployment/debian.md
