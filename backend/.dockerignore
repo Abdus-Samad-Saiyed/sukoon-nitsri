@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env-dist
+venv/
+.venv/
+**/__pycache__/
+**/*.pyc
+upload/
+uploads/
+statics/
+celerybeat-*
+celerybeat-schedule

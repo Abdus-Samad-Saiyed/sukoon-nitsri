@@ -1,0 +1,9 @@
+node_modules/
+.angular/
+.yarn-cache/
+.ionic/
+coverage/
+www/
+dist/
+android/
+ios/

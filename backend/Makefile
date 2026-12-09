@@ -16,7 +16,7 @@ ${STATIC}/${PROJECT}/${COMPONENT}/venv:
 
 install: ${STATIC}/${PROJECT}/${COMPONENT}/venv
 	mkdir -p $(DESTDIR)/${STATIC}/${PROJECT}/${COMPONENT}
-	cp -a manage.py api translations consultations core mediaserver messaging statics users $(DESTDIR)/${STATIC}/${PROJECT}/${COMPONENT}
+	cp -a manage.py api caldav carddav consultations core dav encryption_admin fhir_server initial mediaserver messaging statics tenants translations users $(DESTDIR)/${STATIC}/${PROJECT}/${COMPONENT}
 	mkdir -p $(DESTDIR)/etc/${PROJECT}
 	cp .env-dist $(DESTDIR)/etc/${PROJECT}/${COMPONENT}.conf
 	mkdir -p $(DESTDIR)/${VAR}/${PROJECT}
