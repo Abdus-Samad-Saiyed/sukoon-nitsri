@@ -163,6 +163,31 @@ class AnonymousSessionViewTests(TenantTestCase):
             self.assertEqual(resp.status_code, 400)
             self.assertIn("30 minutes", resp.json()["error"])
 
+    @override_config(anonymous_booking_enabled=True, public_organisations=False)
+    def test_anonymous_booking_discovery_is_scoped(self):
+        other = Reason.objects.create(name="Internal intake", assignment_method="appointment")
+        self.assertEqual(self.client.get("/api/reasons/").status_code, 401)
+        reasons = self.client.get("/api/reasons/?anonymous=1")
+        self.assertEqual(reasons.status_code, 200, reasons.content)
+        self.assertEqual({r["name"] for r in reasons.json()}, {"Chat session", "Call session"})
+
+        reason_url = f"/api/reasons/{self.chat_reason.pk}"
+        doctors = self.client.get(f"{reason_url}/doctors/?anonymous=1")
+        self.assertEqual(doctors.status_code, 200, doctors.content)
+        self.assertIn({"id": self.counsellor.pk, "first_name": "Ananya", "last_name": "Sharma"}, doctors.json())
+        self.assertTrue(all(set(doctor) == {"id", "first_name", "last_name"} for doctor in doctors.json()))
+
+        slots = self.client.get(f"{reason_url}/slots/?anonymous=1&user_id={self.counsellor.pk}")
+        self.assertEqual(slots.status_code, 200, slots.content)
+        self.assertTrue(slots.json())
+        self.assertTrue(all("user_email" not in slot for slot in slots.json()))
+        for endpoint in ("doctors", "slots"):
+            self.assertEqual(self.client.get(f"/api/reasons/{other.pk}/{endpoint}/?anonymous=1").status_code, 404)
+
+    @override_config(anonymous_booking_enabled=False, public_organisations=False)
+    def test_anonymous_booking_discovery_must_be_enabled(self):
+        self.assertEqual(self.client.get("/api/reasons/?anonymous=1").status_code, 401)
+
     def test_scheduled_anonymous_session_rejects_past_slot(self):
         past_iso = (timezone.now() - timedelta(hours=2)).isoformat()
         response = self.client.post(

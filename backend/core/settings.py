@@ -941,6 +941,10 @@ CONSTANCE_CONFIG = {
             "Allow unauthenticated access to the organisations and reasons endpoints"
         ),
     ),
+    "anonymous_booking_enabled": (
+        False,
+        gettext_noop("Allow the public Sukoon booking wizard to list counselling reasons, names and slots"),
+    ),
     "nominatim_url": (
         NOMINATIM_URL,
         gettext_noop(
@@ -1172,7 +1176,7 @@ CONSTANCE_CONFIG_FIELDSETS = {
     gettext_noop("Security"): ("temporary_participant_token_expiry_hours",),
     gettext_noop("Uploads"): ("max_upload_size_mb",),
     gettext_noop("Authentication"): ("disable_password_login", "enable_patient_password_login", "enable_registration"),
-    gettext_noop("Visibility"): ("users_visibility", "patient_visibility", "patient_visibility_requires_confirmation", "public_organisations"),
+    gettext_noop("Visibility"): ("users_visibility", "patient_visibility", "patient_visibility_requires_confirmation", "public_organisations", "anonymous_booking_enabled"),
     gettext_noop("Video Features"): (
         "primary_video_provider",
         "enable_video_recording",

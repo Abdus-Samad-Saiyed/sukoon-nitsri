@@ -4,97 +4,22 @@
     <div class="right-side">
       <div class="right-content">
         <div class="anon-header">
-          <span class="privacy-pill">
-            <ion-icon name="shield-outline" aria-hidden="true"></ion-icon>
-            <span>No Email or ID Required</span>
-          </span>
           <h1>Anonymous Support</h1>
-          <p class="subtitle">
-            Choose a session type below to connect directly with a counsellor from the NIT Srinagar Counselling Team.
-          </p>
         </div>
-
         @if (existingSessionAvailable()) {
           <div class="existing-banner">
             <p>You already have an active anonymous session on this device.</p>
             <button type="button" class="existing-btn" (click)="continueExistingSession()">
-              Return to active session →
+              Return to active session
             </button>
           </div>
-        }
-
-        <div class="session-types" role="group" aria-label="Choose session type">
-          <button
-            type="button"
-            class="session-card session-card--chat"
-            [disabled]="submittingType() !== null"
-            (click)="startSessionType('chat')">
-            <div class="session-icon">
-              @if (submittingType() === 'chat') {
-                <ion-spinner name="crescent"></ion-spinner>
-              } @else {
-                <ion-icon name="chatbubbles-outline" aria-hidden="true"></ion-icon>
-              }
-            </div>
-            <div class="session-copy">
-              <strong>{{ chatReason()?.name || 'Chat session' }}</strong>
-              <span>Connect directly to a counsellor by private text chat. You can switch to a call anytime.</span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            class="session-card session-card--call"
-            [disabled]="submittingType() !== null"
-            (click)="startSessionType('call')">
-            <div class="session-icon">
-              @if (submittingType() === 'call') {
-                <ion-spinner name="crescent"></ion-spinner>
-              } @else {
-                <ion-icon name="videocam-outline" aria-hidden="true"></ion-icon>
-              }
-            </div>
-            <div class="session-copy">
-              <strong>{{ callReason()?.name || 'Call session' }}</strong>
-              <span>Direct voice or video call with a counsellor. Your camera stays off by default.</span>
-            </div>
-          </button>
-        </div>
-
-        @if (errorMessage()) {
-          <p class="error-banner" role="alert">{{ errorMessage() }}</p>
-        }
-
-        <div class="optional-fields">
-          <label class="field-label" id="anon-alias-label">Display alias (optional)</label>
-          <ion-item lines="full" class="input-item">
-            <ion-icon name="person-outline" slot="start" aria-hidden="true"></ion-icon>
-            <ion-input
-              aria-labelledby="anon-alias-label"
-              [(ngModel)]="nickname"
-              maxlength="40"
-              placeholder="Leave blank for an auto-generated alias">
-            </ion-input>
-          </ion-item>
-
-          <label class="field-label" id="anon-comment-label">Brief note for your counsellor (optional)</label>
-          <div class="textarea-wrap">
-            <ion-textarea
-              aria-labelledby="anon-comment-label"
-              [(ngModel)]="comment"
-              [rows]="2"
-              maxlength="2000"
-              placeholder="Optional context before you connect...">
-            </ion-textarea>
+          <app-role-switch />
+        } @else {
+          <div role="status">
+            <ion-spinner aria-hidden="true" />
+            Opening anonymous booking…
           </div>
-        </div>
-
-        <button type="button" class="sign-in-alt" (click)="goToLogin()">
-          Have a campus account? Sign in instead
-        </button>
-
-        <app-pwa-install-prompt></app-pwa-install-prompt>
-        <app-role-switch></app-role-switch>
+        }
       </div>
     </div>
   </div>

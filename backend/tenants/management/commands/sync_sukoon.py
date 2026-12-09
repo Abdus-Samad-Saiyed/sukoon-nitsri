@@ -9,7 +9,7 @@ import os
 
 from constance import config
 from django.contrib.auth import get_user_model
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db.models import ProtectedError
 from django_tenants.utils import schema_context
 
@@ -164,7 +164,9 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Sukoon runtime sync complete for schema '{schema}'."))
 
     def _resolve_schema(self, requested: str) -> str:
-        if requested and Tenant.objects.filter(schema_name=requested).exists():
+        if requested:
+            if requested == "public" or not Tenant.objects.filter(schema_name=requested).exists():
+                raise CommandError(f"Tenant schema '{requested}' does not exist or is not a tenant.")
             return requested
         tenant = Tenant.objects.exclude(schema_name="public").order_by("id").first()
         return tenant.schema_name if tenant else ""
@@ -233,6 +235,8 @@ class Command(BaseCommand):
             config.backend_base_url = backend_url
         elif primary_domain:
             config.backend_base_url = f"https://{primary_domain}"
+        enabled = os.getenv("SUKOON_ANONYMOUS_BOOKING", "true").strip().lower()
+        config.anonymous_booking_enabled = enabled in {"1", "true", "yes", "on"}
         if not config.default_phone_region:
             config.default_phone_region = "IN"
         if int(config.temporary_participant_token_expiry_hours or 0) <= 1:

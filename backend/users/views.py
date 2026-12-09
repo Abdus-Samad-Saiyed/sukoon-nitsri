@@ -1899,6 +1899,7 @@ class AppConfigView(APIView):
                 "enable_live_transcription": constance_config.enable_live_transcription,
                 "primary_video_provider": constance_config.primary_video_provider,
                 "public_organisations": constance_config.public_organisations,
+                "anonymous_booking_enabled": constance_config.anonymous_booking_enabled,
                 "force_temporary_patients": constance_config.force_temporary_patients,
                 "enable_deeplink": constance_config.enable_deeplink,
                 "force_mobile_app": constance_config.force_mobile_app,

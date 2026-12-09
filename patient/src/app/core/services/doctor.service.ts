@@ -48,12 +48,12 @@ export class DoctorService {
     return this.api.get<Doctor>(`/practitioners/${id}/public/`);
   }
 
-  getReasons(): Observable<ConsultationReason[]> {
-    return this.api.get<ConsultationReason[]>('/reasons/');
+  getReasons(anonymous = false): Observable<ConsultationReason[]> {
+    return this.api.get<ConsultationReason[]>('/reasons/', anonymous ? { anonymous: '1' } : undefined);
   }
 
-  getDoctorsByReason(reasonId: number): Observable<Doctor[]> {
-    return this.api.get<Doctor[]>(`/reasons/${reasonId}/doctors/`);
+  getDoctorsByReason(reasonId: number, anonymous = false): Observable<Doctor[]> {
+    return this.api.get<Doctor[]>(`/reasons/${reasonId}/doctors/`, anonymous ? { anonymous: '1' } : undefined);
   }
 
   getDoctorsBySpeciality(specialityId: number): Observable<Doctor[]> {
@@ -64,7 +64,7 @@ export class DoctorService {
     return this.api.get<Reason[]>(`/specialities/${specialityId}/reasons/`);
   }
 
-  getAvailableSlots(reasonId: number, params?: { from_date?: string; user_id?: number; organisation_id?: number }): Observable<Slot[]> {
+  getAvailableSlots(reasonId: number, params?: { from_date?: string; user_id?: number; organisation_id?: number; anonymous?: string }): Observable<Slot[]> {
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return this.api.get<Slot[]>(`/reasons/${reasonId}/slots/`, { ...params, timezone });
   }

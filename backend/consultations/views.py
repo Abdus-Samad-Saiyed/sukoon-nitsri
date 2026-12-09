@@ -94,6 +94,7 @@ from .serializers import (
     PrescriptionSerializer,
     QueueSerializer,
     ReasonDetailSerializer,
+    ReasonSerializer,
     ReminderSerializer,
     ReminderOccurrenceSerializer,
     RequestSerializer,
@@ -1549,9 +1550,22 @@ class RequestViewSet(CreatedByMixin, viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
+def is_anonymous_booking_request(request):
+    return request.query_params.get("anonymous") == "1" and config.anonymous_booking_enabled
+
+
+def anonymous_booking_reasons(queryset):
+    return queryset.filter(
+        Q(name__iexact="Call session") | Q(name__iexact="Chat session"),
+        is_active=True,
+        assignment_method="appointment",
+        skip_doctor_selection=False,
+    )
+
+
 class ReasonSlotsView(APIView):
     def get_permissions(self):
-        if config.public_organisations:
+        if is_anonymous_booking_request(self.request) or config.public_organisations:
             return [AllowAny()]
         return [IsAuthenticated()]
 
@@ -1620,8 +1634,12 @@ class ReasonSlotsView(APIView):
     )
     def get(self, request, id):
         """Get available slots for practitioners based on reason."""
+        anonymous_booking = is_anonymous_booking_request(request)
+        reasons = Reason.objects.filter(is_active=True)
+        if anonymous_booking:
+            reasons = anonymous_booking_reasons(reasons)
         try:
-            reason = Reason.objects.get(id=id, is_active=True)
+            reason = reasons.get(id=id)
         except Reason.DoesNotExist:
             return Response(
                 {"error": "Reason not found or inactive"},
@@ -1873,16 +1891,18 @@ class ReasonSlotsView(APIView):
             slot_start_patient = slot_start_dt.astimezone(ist_tz)
             slot_end_patient = slot_end_dt.astimezone(ist_tz)
 
-            slots_data.append({
+            slot_data = {
                 "date": slot_start_patient.date().isoformat(),
                 "start_time": slot_start_patient.time().isoformat(),
                 "end_time": slot_end_patient.time().isoformat(),
                 "duration": slot.duration,
                 "user_id": slot.user_id,
-                "user_email": slot.user_email,
                 "user_first_name": slot.user_first_name,
                 "user_last_name": slot.user_last_name,
-            })
+            }
+            if not anonymous_booking:
+                slot_data["user_email"] = slot.user_email
+            slots_data.append(slot_data)
 
         return Response(slots_data, status=status.HTTP_200_OK)
 
@@ -2149,9 +2169,14 @@ class ReasonViewSet(viewsets.ReadOnlyModelViewSet):
     filter_backends = [DjangoFilterBackend]
 
     def get_permissions(self):
-        if config.public_organisations:
+        if is_anonymous_booking_request(self.request) or config.public_organisations:
             return [AllowAny()]
         return [IsAuthenticated()]
+
+    def get_serializer_class(self):
+        if is_anonymous_booking_request(self.request):
+            return ReasonSerializer
+        return super().get_serializer_class()
 
     @extend_schema(
         parameters=[
@@ -2206,6 +2231,8 @@ class ReasonViewSet(viewsets.ReadOnlyModelViewSet):
         qs = super().get_queryset().select_related(
             "user_assignee__main_organisation"
         ).prefetch_related("custom_fields")
+        if is_anonymous_booking_request(self.request):
+            return anonymous_booking_reasons(qs)
 
         user_assignee = self.request.query_params.get("user_assignee")
         if user_assignee:
@@ -2260,6 +2287,8 @@ class ReasonViewSet(viewsets.ReadOnlyModelViewSet):
         else:
             doctors = User.objects.filter(is_practitioner=True, is_active=True)
         doctors = doctors.select_related("main_organisation").order_by("first_name", "last_name")
+        if is_anonymous_booking_request(request):
+            return Response(list(doctors.values("id", "first_name", "last_name")))
         return Response(UserDetailsSerializer(doctors, many=True).data)
 
 

@@ -86,6 +86,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   comment = '';
 
   private pendingSlot: Slot | null = null;
+  private anonymousDiscovery = false;
   private visitedDoctorStep = false;
   private initializedOnce = false;
   // Opened straight on a practitioner (from their sheet): the search step was
@@ -155,13 +156,13 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     }
 
     const params = this.route.snapshot.queryParamMap;
-    const isAnon = params.get('anonymous') === '1' || params.get('anonymous') === 'true';
-    if (isAnon && !this.authService.isAuthenticatedValue) {
+    this.anonymousDiscovery = params.get('anonymous') === '1' && !this.authService.isAuthenticatedValue;
+    if (this.anonymousDiscovery) {
       this.anonymousMode.set(true);
     }
     const doctorId = Number(this.readParam(params, 'doctor_id'));
 
-    if (doctorId) {
+    if (doctorId && !this.anonymousDiscovery) {
       this.enteredOnDoctor = true;
       this.startBooking(doctorId, this.slotFromParams(params, doctorId));
       return;
@@ -231,7 +232,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
 
   loadReasons(): void {
     this.isLoading.set(true);
-    this.doctorService.getReasons()
+    this.doctorService.getReasons(this.anonymousDiscovery)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (reasons) => {
@@ -280,7 +281,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
 
   private loadDoctors(reasonId: number): void {
     this.isLoading.set(true);
-    this.doctorService.getDoctorsByReason(reasonId)
+    this.doctorService.getDoctorsByReason(reasonId, this.anonymousDiscovery)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (doctors) => {
@@ -323,7 +324,10 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   loadAvailableSlots(reasonId: number): void {
     this.isLoading.set(true);
     const fromDate = this.formatDate(this.currentWeekStart());
-    const params: { from_date: string; user_id?: number } = { from_date: fromDate };
+    const params: { from_date: string; user_id?: number; anonymous?: string } = { from_date: fromDate };
+    if (this.anonymousDiscovery) {
+      params.anonymous = '1';
+    }
     const doctor = this.selectedDoctor();
     if (doctor) {
       params.user_id = (doctor as any).pk ?? doctor.id;

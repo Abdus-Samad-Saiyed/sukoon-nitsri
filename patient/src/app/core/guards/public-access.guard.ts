@@ -18,6 +18,11 @@ export class PublicAccessGuard implements CanActivate {
   ): Promise<boolean | UrlTree> {
     const config = await firstValueFrom(this.authService.getConfig());
 
+    if (route.queryParamMap.get('anonymous') === '1' && config?.anonymous_booking_enabled) {
+      await this.authService.authReady;
+      return true;
+    }
+
     if (config?.public_organisations) {
       return true;
     }
