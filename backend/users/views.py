@@ -1628,7 +1628,7 @@ class UserViewSet(ManagedUserViewSetMixin, viewsets.ModelViewSet):
             ).first()
         if match is None:
             return Response(
-                {"detail": _("No matching patient found.")},
+                {"detail": _("No matching client found.")},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
@@ -1648,7 +1648,7 @@ class UserViewSet(ManagedUserViewSetMixin, viewsets.ModelViewSet):
 
         if grant.confirmed_at is not None:
             return Response(
-                {"detail": _("This patient is already visible to you.")},
+                {"detail": _("This client is already visible to you.")},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -1672,7 +1672,7 @@ class UserViewSet(ManagedUserViewSetMixin, viewsets.ModelViewSet):
 
         return Response(
             {
-                "detail": _("A confirmation request has been sent to the patient."),
+                "detail": _("A confirmation request has been sent to the client."),
                 "immediate": False,
             },
             status=status.HTTP_202_ACCEPTED,
@@ -1946,7 +1946,7 @@ class LoginView(DjRestAuthLoginView):
                         and user.is_practitioner
                     ):
                         return Response(
-                            {"detail": "Password login is disabled for practitioners. Please use SSO."},
+                            {"detail": "Password login is disabled for counsellors. Please use single sign-on."},
                             status=status.HTTP_403_FORBIDDEN,
                         )
                     if (
@@ -1955,7 +1955,7 @@ class LoginView(DjRestAuthLoginView):
                         and not user.is_staff
                     ):
                         return Response(
-                            {"detail": "Password login is disabled for patients. Please use an email or SMS code."},
+                            {"detail": "Password login is disabled for students. Please use an email or SMS code."},
                             status=status.HTTP_403_FORBIDDEN,
                         )
         portal = (request.data.get("portal") or "").strip().lower()
@@ -1966,7 +1966,7 @@ class LoginView(DjRestAuthLoginView):
             user = self.serializer.validated_data.get("user")
             if user is not None and not (user.is_practitioner or user.is_staff):
                 return Response(
-                    {"detail": "This portal is for practitioners and counsellors only. Please use the Patient portal."},
+                    {"detail": "This portal is for counsellors and staff. Please use the Student portal."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
             self.login()
@@ -1980,7 +1980,7 @@ class PasswordChangeView(DjRestAuthPasswordChangeView):
     def post(self, request, *args, **kwargs):
         if constance_config.disable_password_login and request.user.is_authenticated and request.user.is_practitioner:
             return Response(
-                {"detail": "Password management is disabled for practitioners. Please use SSO."},
+                {"detail": "Password management is disabled for counsellors. Please use single sign-on."},
                 status=status.HTTP_403_FORBIDDEN,
             )
         return super().post(request, *args, **kwargs)
@@ -2000,7 +2000,7 @@ class PasswordResetView(DjRestAuthPasswordResetView):
                 user = User.objects.find_by_email(email)
                 if user is not None and user.is_practitioner:
                     return Response(
-                        {"detail": "Password reset is disabled for practitioners. Please use SSO."},
+                        {"detail": "Password reset is disabled for counsellors. Please use single sign-on."},
                         status=status.HTTP_403_FORBIDDEN,
                     )
         return super().post(request, *args, **kwargs)
@@ -2625,7 +2625,7 @@ class PatientViewSet(ManagedUserViewSetMixin, FhirViewSetMixin, viewsets.ModelVi
 
         if not user.requires_manual_access:
             return Response(
-                {"detail": _("Access URL is only available for patients without any automatic channel (email/SMS/WhatsApp) or with manual communication")},
+                {"detail": _("Access links are available for clients without an automatic contact method (email, SMS or WhatsApp), or with manual contact.")},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 

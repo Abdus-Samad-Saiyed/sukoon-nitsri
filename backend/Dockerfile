@@ -16,7 +16,7 @@ RUN pip install --upgrade pip
 COPY requirements.txt  /app/
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . /app/
-RUN DJANGOSECRET_KEY=build-only-collectstatic python manage.py collectstatic --noinput
+RUN DEBUG=True DJANGOSECRET_KEY=build-only-collectstatic python manage.py collectstatic --noinput
 
 FROM base AS api
 

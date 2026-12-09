@@ -4,7 +4,7 @@
       @for (toast of priorityToasts; track toast.id) {
         <app-toaster
           [toast]="toast"
-          (close)="toaster.dismiss($event)">
+          (dismissed)="toaster.dismiss($event)">
         </app-toaster>
       }
     </div>
@@ -15,7 +15,7 @@
   @for (toast of regularToasts$ | async; track toast.id) {
     <app-toaster
       [toast]="toast"
-      (close)="toaster.dismiss($event)">
+      (dismissed)="toaster.dismiss($event)">
     </app-toaster>
   }
 </div>

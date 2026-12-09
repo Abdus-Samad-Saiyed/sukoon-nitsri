@@ -7,9 +7,7 @@ import {
   LocalVideoTrack,
   LocalAudioTrack,
   LocalTrack,
-  RemoteParticipant,
   RemoteTrack,
-  RemoteTrackPublication,
   ConnectionState,
   DisconnectReason,
   RoomOptions,
@@ -166,19 +164,19 @@ export class LiveKitService implements OnDestroy {
       this.cleanup();
     });
 
-    this.room.on(RoomEvent.ParticipantConnected, (participant: RemoteParticipant) => {
+    this.room.on(RoomEvent.ParticipantConnected, () => {
       this.updateParticipants();
     });
 
-    this.room.on(RoomEvent.ParticipantDisconnected, (participant: RemoteParticipant) => {
+    this.room.on(RoomEvent.ParticipantDisconnected, () => {
       this.updateParticipants();
     });
 
-    this.room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, publication: RemoteTrackPublication, participant: RemoteParticipant) => {
+    this.room.on(RoomEvent.TrackSubscribed, () => {
       this.updateParticipants();
     });
 
-    this.room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack, publication: RemoteTrackPublication, participant: RemoteParticipant) => {
+    this.room.on(RoomEvent.TrackUnsubscribed, () => {
       this.updateParticipants();
     });
 
@@ -186,7 +184,7 @@ export class LiveKitService implements OnDestroy {
     // (e.g. stopping screen share) without the subscriber-side unsubscribe
     // firing immediately — without this, the stale screen-share tile would
     // remain on the remote side.
-    this.room.on(RoomEvent.TrackUnpublished, (publication: RemoteTrackPublication, participant: RemoteParticipant) => {
+    this.room.on(RoomEvent.TrackUnpublished, () => {
       this.updateParticipants();
     });
 
@@ -203,7 +201,7 @@ export class LiveKitService implements OnDestroy {
     this.room.on(RoomEvent.TrackMuted, onMuteChanged);
     this.room.on(RoomEvent.TrackUnmuted, onMuteChanged);
 
-    this.room.on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
+    this.room.on(RoomEvent.ActiveSpeakersChanged, () => {
       this.updateParticipants();
     });
 

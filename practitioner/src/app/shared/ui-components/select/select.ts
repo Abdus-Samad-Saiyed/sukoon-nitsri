@@ -33,6 +33,8 @@ export type AsyncSearchFn = (
   page: number
 ) => Observable<AsyncSearchResult>;
 
+let nextSelectId = 0;
+
 @Component({
   selector: 'app-select',
   imports: [CommonModule, Svg, Typography, ErrorMessage, Loader],
@@ -47,6 +49,7 @@ export type AsyncSearchFn = (
   ],
 })
 export class Select implements ControlValueAccessor, OnChanges, OnInit, OnDestroy {
+  readonly searchId = 'select-search-' + nextSelectId++;
   label = input<string>();
   name = input<string>();
   required = input<boolean>(false);

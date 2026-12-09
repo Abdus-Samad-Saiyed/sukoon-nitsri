@@ -55,7 +55,7 @@ export class ParticipantItem {
   @Input() pendingParticipant: CreateParticipantRequest | null = null;
   @Input() showRemoveAction = false;
   @Input() isPending = false;
-  @Input() currentUser: any = null;
+  @Input() currentUser: { pk: number } | null = null;
   @Input() appointmentCancelled = false;
   /**
    * Dense card layout used inside the appointment cards: single detail line,

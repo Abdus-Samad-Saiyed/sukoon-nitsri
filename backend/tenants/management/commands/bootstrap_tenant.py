@@ -1,4 +1,4 @@
-"""Bootstrap an HCW@Home tenant (single organisation).
+"""Bootstrap a Sukoon tenant (single organisation).
 
 Every option falls back to the matching environment variable, so the command
 can be driven either by explicit flags or by the container environment:
@@ -212,6 +212,10 @@ class Command(BaseCommand):
         if missing:
             raise CommandError("Missing required options: " + ", ".join(missing))
 
+        livekit = [options["livekit_url"], options["livekit_api_key"], options["livekit_api_secret"]]
+        if any(livekit) and not all(livekit):
+            raise CommandError("Set all of LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET.")
+
         tenant = self._sync_tenant(schema, options["name"] or schema)
         self._sync_domains(
             tenant, primary_domain, patient_domain, options["admin_domain"]
@@ -263,10 +267,12 @@ class Command(BaseCommand):
         for domain_name, is_primary in domains:
             if not domain_name:
                 continue
-            _, created = Domain.objects.get_or_create(
+            domain, created = Domain.objects.get_or_create(
                 domain=domain_name,
                 defaults={"tenant": tenant, "is_primary": is_primary},
             )
+            if domain.tenant_id != tenant.pk:
+                raise CommandError(f"Domain {domain_name} belongs to another tenant.")
             self._report(f"Domain {domain_name}", created)
 
     # --- Objects living inside the tenant schema -----------------------------

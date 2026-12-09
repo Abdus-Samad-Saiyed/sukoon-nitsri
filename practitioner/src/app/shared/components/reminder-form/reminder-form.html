@@ -2,7 +2,7 @@
   <form [formGroup]="reminderForm">
     <div class="form-group">
       @if (lockRecipient) {
-      <label class="recipient-label">{{ 'reminders.recipient' | translate }}</label>
+      <span class="recipient-label">{{ 'reminders.recipient' | translate }}</span>
       <div class="recipient-locked">
         <span>{{ lockedRecipientName }}</span>
       </div>

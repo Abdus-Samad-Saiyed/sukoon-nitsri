@@ -1,6 +1,6 @@
 <div class="select-wrapper">
   @if (label()) {
-    <label class="input-label" [for]="name()">
+    <label class="input-label" [for]="searchId">
       {{ label() }}
       @if (required()) {
         <span class="required-indicator">*</span>
@@ -18,13 +18,11 @@
 
   <div
     class="select-container"
-    role="button"
-    aria-disabled="true"
+    role="presentation"
     [class.has-value]="display"
     [class.invalid]="invalid() && !open"
     [class.disabled]="disabled"
-    [attr.aria-disabled]="disabled"
-    (keydown.tab)="toggleDropdown()"
+    (keydown.escape)="open && toggleDropdown()"
     (click)="$event.stopPropagation(); toggleDropdown()">
     @if (multiSelect() && selectedValues.length > 0) {
       <div class="selected-tags">
@@ -53,7 +51,7 @@
         </div>
       }
       <input
-        [id]="'select-search' + name()"
+        [id]="searchId"
         type="text"
         class="select-search"
         [readonly]="!open"
@@ -63,6 +61,8 @@
         [placeholder]="
           multiSelect() && selectedValues.length ? '' : placeholder()
         "
+        (keydown.enter)="$event.preventDefault(); openDropdown()"
+        (keydown.arrowdown)="$event.preventDefault(); openDropdown()"
         (input)="onSearchInput($event)"
         (click)="$event.stopPropagation(); openDropdown()" />
     </div>

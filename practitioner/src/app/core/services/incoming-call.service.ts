@@ -151,8 +151,9 @@ export class IncomingCallService {
     try {
       this.audioElement = new Audio('/audio/ringtone.mp3');
       this.audioElement.loop = false;
-      this.audioElement.play().catch(() => {});
+      this.audioElement.play().catch(() => undefined);
     } catch {
+      // The incoming call prompt still works if ringtone playback is unavailable.
     }
   }
 

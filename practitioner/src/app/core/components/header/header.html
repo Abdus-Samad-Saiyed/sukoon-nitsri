@@ -37,7 +37,7 @@
       </button>
 
       @if (showNotifications()) {
-      <div class="notification-dropdown" (click)="$event.stopPropagation()">
+      <div class="notification-dropdown">
         <div class="dropdown-header">
           <app-typography
             [variant]="TypographyTypeEnum['body-bold']"
@@ -75,7 +75,10 @@
           <div
             class="notification-item"
             [ngClass]="{'unread': isNotificationUnread(notification)}"
-            (click)="onNotificationClick(notification)">
+            role="button" tabindex="0"
+      (keydown.enter)="$event.target === $event.currentTarget && (onNotificationClick(notification))"
+      (keydown.space)="$event.target === $event.currentTarget && $event.preventDefault(); $event.target === $event.currentTarget && (onNotificationClick(notification))"
+      (click)="onNotificationClick(notification)">
             <div
               class="notification-indicator"
               [ngClass]="{'visible': isNotificationUnread(notification)}"></div>
@@ -172,7 +175,7 @@
       </button>
 
       @if (showNotifications()) {
-      <div class="notification-dropdown" (click)="$event.stopPropagation()">
+      <div class="notification-dropdown">
         <div class="dropdown-header">
           <app-typography
             [variant]="TypographyTypeEnum['body-bold']"
@@ -210,7 +213,10 @@
           <div
             class="notification-item"
             [ngClass]="{'unread': isNotificationUnread(notification)}"
-            (click)="onNotificationClick(notification)">
+            role="button" tabindex="0"
+      (keydown.enter)="$event.target === $event.currentTarget && (onNotificationClick(notification))"
+      (keydown.space)="$event.target === $event.currentTarget && $event.preventDefault(); $event.target === $event.currentTarget && (onNotificationClick(notification))"
+      (click)="onNotificationClick(notification)">
             <div
               class="notification-indicator"
               [ngClass]="{'visible': isNotificationUnread(notification)}"></div>
@@ -265,7 +271,10 @@
       }
     </div>
 
-    <div class="profile-section" (click)="toggleProfileMenu(); $event.stopPropagation()">
+    <div class="profile-section" role="button" tabindex="0" [attr.aria-expanded]="showProfileMenu()"
+      (keydown.enter)="toggleProfileMenu()"
+      (keydown.space)="$event.preventDefault(); toggleProfileMenu()"
+      (click)="toggleProfileMenu(); $event.stopPropagation()">
       <div class="profile-info">
         <app-typography
           [variant]="TypographyTypeEnum['body-semibold']"
@@ -288,7 +297,7 @@
     </div>
 
     @if (showProfileMenu()) {
-    <div class="profile-dropdown" (click)="$event.stopPropagation()">
+    <div class="profile-dropdown">
       <div class="dropdown-header">
         <app-typography
           [variant]="TypographyTypeEnum['body-bold']"
@@ -329,7 +338,10 @@
 </header>
 
 @if (showMobileMenu()) {
-<div class="mobile-menu-overlay" (click)="closeMobileMenu()"></div>
+<div class="mobile-menu-overlay" role="button" tabindex="0" [attr.aria-label]="'common.close' | translate"
+      (keydown.enter)="$event.target === $event.currentTarget && (closeMobileMenu())"
+      (keydown.space)="$event.target === $event.currentTarget && $event.preventDefault(); $event.target === $event.currentTarget && (closeMobileMenu())"
+      (click)="closeMobileMenu()"></div>
 <div class="mobile-menu">
   <div class="mobile-menu-header">
     <div class="mobile-profile">
@@ -373,7 +385,10 @@
         class="mobile-menu-item nav-item"
         [routerLink]="'/' + RoutePaths.USER + menuItem.path"
         [routerLinkActive]="'active'"
-        (click)="closeMobileMenu()">
+        role="button" tabindex="0" [attr.aria-label]="'common.close' | translate"
+      (keydown.enter)="$event.target === $event.currentTarget && (closeMobileMenu())"
+      (keydown.space)="$event.target === $event.currentTarget && $event.preventDefault(); $event.target === $event.currentTarget && (closeMobileMenu())"
+      (click)="closeMobileMenu()">
         <app-svg
           [src]="'svg/' + menuItem.icon"
           [svgStyle]="{'width.px': 20, 'height.px': 20, 'color': 'var(--slate-600)'}">
@@ -407,7 +422,7 @@
   class="onboarding-hint"
   [style.top.px]="hintTop()"
   [style.left.px]="hintLeft()"
-  (click)="$event.stopPropagation()">
+ >
   <div class="hint-arrow"></div>
   <button class="hint-close" (click)="dismissOnboardingHint()" [attr.aria-label]="'common.close' | translate">&times;</button>
   <div class="hint-content">
@@ -423,7 +438,7 @@
   </div>
 </div>
 } @if (onboardingStep() === 2) {
-<div class="onboarding-tip" (click)="$event.stopPropagation()">
+<div class="onboarding-tip">
   <button class="hint-close" (click)="dismissOnboardingHint()" [attr.aria-label]="'common.close' | translate">&times;</button>
   <div class="hint-content">
     <div class="hint-title">{{ 'onboarding.wizardStep2Title' | translate }}</div>
@@ -438,7 +453,7 @@
   </div>
 </div>
 } @if (onboardingStep() === 3) {
-<div class="onboarding-tip" (click)="$event.stopPropagation()">
+<div class="onboarding-tip">
   <button class="hint-close" (click)="dismissOnboardingHint()" [attr.aria-label]="'common.close' | translate">&times;</button>
   <div class="hint-content">
     <div class="hint-title">{{ 'onboarding.wizardStep3Title' | translate }}</div>
@@ -452,7 +467,7 @@
   </div>
 </div>
 } @if (onboardingStep() === 4) {
-<div class="onboarding-tip" (click)="$event.stopPropagation()">
+<div class="onboarding-tip">
   <button class="hint-close" (click)="dismissOnboardingHint()" [attr.aria-label]="'common.close' | translate">&times;</button>
   <div class="hint-content">
     <div class="hint-title">{{ 'onboarding.wizardStep4Title' | translate }}</div>
@@ -466,7 +481,7 @@
   </div>
 </div>
 } @if (onboardingStep() === 5) {
-<div class="onboarding-tip" (click)="$event.stopPropagation()">
+<div class="onboarding-tip">
   <button class="hint-close" (click)="dismissOnboardingHint()" [attr.aria-label]="'common.close' | translate">&times;</button>
   <div class="hint-content">
     <div class="hint-title">{{ 'onboarding.wizardStep5Title' | translate }}</div>
@@ -480,7 +495,7 @@
   </div>
 </div>
 } @if (onboardingStep() === 6) {
-<div class="onboarding-tip" (click)="$event.stopPropagation()">
+<div class="onboarding-tip">
   <button class="hint-close" (click)="dismissOnboardingHint()" [attr.aria-label]="'common.close' | translate">&times;</button>
   <div class="hint-content">
     <div class="hint-title">{{ 'onboarding.wizardStep6Title' | translate }}</div>
@@ -495,7 +510,7 @@
   </div>
 </div>
 } @if (onboardingStep() === 7) {
-<div class="onboarding-tip" (click)="$event.stopPropagation()">
+<div class="onboarding-tip">
   <button class="hint-close" (click)="dismissOnboardingHint()" [attr.aria-label]="'common.close' | translate">&times;</button>
   <div class="hint-content">
     <div class="hint-title">{{ 'onboarding.wizardStep7Title' | translate }}</div>
@@ -510,7 +525,7 @@
   </div>
 </div>
 } @if (onboardingStep() === 8) {
-<div class="onboarding-tip" (click)="$event.stopPropagation()">
+<div class="onboarding-tip">
   <button class="hint-close" (click)="dismissOnboardingHint()" [attr.aria-label]="'common.close' | translate">&times;</button>
   <div class="hint-content">
     <div class="hint-title">{{ 'onboarding.wizardStep8Title' | translate }}</div>
@@ -524,7 +539,7 @@
   </div>
 </div>
 } @if (onboardingStep() === 9) {
-<div class="onboarding-tip" (click)="$event.stopPropagation()">
+<div class="onboarding-tip">
   <button class="hint-close" (click)="dismissOnboardingHint()" [attr.aria-label]="'common.close' | translate">&times;</button>
   <div class="hint-content">
     <div class="hint-title">{{ 'onboarding.wizardStep9Title' | translate }}</div>
@@ -539,7 +554,7 @@
   </div>
 </div>
 } @if (onboardingStep() === 10) {
-<div class="onboarding-tip" (click)="$event.stopPropagation()">
+<div class="onboarding-tip">
   <button class="hint-close" (click)="dismissOnboardingHint()" [attr.aria-label]="'common.close' | translate">&times;</button>
   <div class="hint-content">
     <div class="hint-title">{{ 'onboarding.wizardStep10Title' | translate }}</div>
@@ -553,7 +568,7 @@
   </div>
 </div>
 } @if (onboardingStep() === 11) {
-<div class="onboarding-tip onboarding-tip--success" (click)="$event.stopPropagation()">
+<div class="onboarding-tip onboarding-tip--success">
   <button class="hint-close" (click)="dismissOnboardingHint()" [attr.aria-label]="'common.close' | translate">&times;</button>
   <div class="hint-content">
     <div class="hint-title">{{ 'onboarding.wizardStep11Title' | translate }}</div>

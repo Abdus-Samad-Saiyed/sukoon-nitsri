@@ -1432,24 +1432,24 @@
     "@napi-rs/nice-win32-ia32-msvc" "1.1.1"
     "@napi-rs/nice-win32-x64-msvc" "1.1.1"
 
-"@ng-icons/core@^33.0.0":
-  version "33.4.0"
-  resolved "https://registry.yarnpkg.com/@ng-icons/core/-/core-33.4.0.tgz#f9d2218f51f4e429de25ee4818973e9520ce83e8"
-  integrity sha512-UGAs6q67mdS87qJE3u3iXVjnaKxxB8ALxCWvxQz+vDaE/3o9OpgCPrL4ZZIwPOYjBER0YUPctJNy6ng1C24FEA==
+"@ng-icons/core@32.5.0":
+  version "32.5.0"
+  resolved "https://registry.npmjs.org/@ng-icons/core/-/core-32.5.0.tgz#a9405a842a7c169751a7848bdd66d811ed42fb84"
+  integrity sha512-6zAXQ5vryaclOWEVzprFJjJAW6NSOl0eBm+I6BwmcMk+vR+1vHU82DNpNTbUE9Wn4CGXEP1yd+S+pTKIaRTXjg==
   dependencies:
     tslib "^2.3.0"
 
-"@ng-icons/heroicons@^33.0.0":
-  version "33.4.0"
-  resolved "https://registry.yarnpkg.com/@ng-icons/heroicons/-/heroicons-33.4.0.tgz#2254444ec5695e8523807f1dbb79dfe9dc686db0"
-  integrity sha512-5VJ81e+FVaSDOz7PiUW9nztgIjrpijSRbUovbUjp/MT5MlVcQwzkmlp894Bj0envjitVr5xMZOtYBH2Tf1AV+Q==
+"@ng-icons/heroicons@32.5.0":
+  version "32.5.0"
+  resolved "https://registry.npmjs.org/@ng-icons/heroicons/-/heroicons-32.5.0.tgz#19bd820ecd23e53cf8fb9fab5552dff3f12246a0"
+  integrity sha512-sHtS+K8r77+lLjBAZ02XvTU/Q3HdeJgTRPPHJ9GN3d5E3qSFyw44DQWp+kxliL4Z8dbCRuKvO1aCuQIYoTyyzQ==
   dependencies:
     tslib "^2.3.0"
 
-"@ng-icons/lucide@^33.0.0":
-  version "33.4.0"
-  resolved "https://registry.yarnpkg.com/@ng-icons/lucide/-/lucide-33.4.0.tgz#42db60f3518edb7dc9f953163bef55f281058ee1"
-  integrity sha512-fOztOy5T+Y07fru7nWq27PC96B35Y2DeJY357ZeKBr5R1yUJhxqQXPRcxOf+wrTJes8I20sKBqfWhHH1eiL9JQ==
+"@ng-icons/lucide@32.5.0":
+  version "32.5.0"
+  resolved "https://registry.npmjs.org/@ng-icons/lucide/-/lucide-32.5.0.tgz#6e0506013239d60dae4bf79aab6533a37c390b5b"
+  integrity sha512-oLIkz2tB4ZnO3JoLQ8pS15AaR7kxBpF81s/e3mGALqNXSu2U2u0TgiP88CF/4DQ14ONFD7S/gT4Ej4gIESvbeQ==
   dependencies:
     tslib "^2.3.0"
 
@@ -1984,6 +1984,23 @@
   dependencies:
     "@tufjs/canonical-json" "2.0.0"
     minimatch "^10.1.1"
+
+"@types/dom-mediacapture-record@1.0.22":
+  version "1.0.22"
+  resolved "https://registry.npmjs.org/@types/dom-mediacapture-record/-/dom-mediacapture-record-1.0.22.tgz#e044c8ca2263c53f205c0eea832d9068f7fb11e6"
+  integrity sha512-mUMZLK3NvwRLcAAT9qmcK+9p7tpU2FHdDsntR3YI4+GY88XrgG4XiE7u1Q2LAN2/FZOz/tdMDC3GQCR4T8nFuw==
+
+"@types/dom-mediacapture-transform@0.1.12":
+  version "0.1.12"
+  resolved "https://registry.npmjs.org/@types/dom-mediacapture-transform/-/dom-mediacapture-transform-0.1.12.tgz#82fdc7aa2eb97a7a73e2df774080068bef2e599b"
+  integrity sha512-d7/QsLRwF864A5mgIM/YrfiglHoYn7zgCcAoJgW404r+2DwnNr7EBbLnCWpmOMgH8y0te73L1AV6H1bmauaWFw==
+  dependencies:
+    "@types/dom-webcodecs" "*"
+
+"@types/dom-webcodecs@*":
+  version "0.1.19"
+  resolved "https://registry.npmjs.org/@types/dom-webcodecs/-/dom-webcodecs-0.1.19.tgz#46479c9f47fb0024b762aa38987b38e3c31ac650"
+  integrity sha512-+yFUIDUaASFz0vQpWBErPxun/Lb+F0TdrlTsj50gm7K797YzEx2TmV6fEiwciHyFNghlZYPgQXH5qRcwMHcJFQ==
 
 "@types/cors@^2.8.12":
   version "2.8.19"

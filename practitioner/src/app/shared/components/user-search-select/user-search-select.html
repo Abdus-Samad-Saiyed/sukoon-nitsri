@@ -1,5 +1,5 @@
 <div class="user-search-select">
-  <label class="label">
+  <label class="label" [for]="searchInputId">
     {{ label() }} @if (required()) {
     <span class="required-indicator">*</span>
     }
@@ -30,6 +30,7 @@
           [svgStyle]="{'width.px': 18, 'height.px': 18}"></app-svg>
       </span>
       <input
+        [id]="searchInputId"
         type="search"
         class="search-input"
         name="user-search-field"
@@ -71,7 +72,10 @@
       } @else {
       <div class="users-list">
         @if (meUser() && !searchQuery()) {
-        <div class="user-item me-item" (click)="selectUser(meUser()!)">
+        <div class="user-item me-item" role="button" tabindex="0"
+      (keydown.enter)="$event.target === $event.currentTarget && (selectUser(meUser()!))"
+      (keydown.space)="$event.target === $event.currentTarget && $event.preventDefault(); $event.target === $event.currentTarget && (selectUser(meUser()!))"
+      (click)="selectUser(meUser()!)">
           <div class="avatar me-avatar">
             <app-svg
               src="user"
@@ -89,7 +93,10 @@
           </div>
         </div>
         } @for (user of users(); track user.pk) {
-        <div class="user-item" (click)="selectUser(user)">
+        <div class="user-item" role="button" tabindex="0"
+      (keydown.enter)="$event.target === $event.currentTarget && (selectUser(user))"
+      (keydown.space)="$event.target === $event.currentTarget && $event.preventDefault(); $event.target === $event.currentTarget && (selectUser(user))"
+      (click)="selectUser(user)">
           <div class="avatar">
             <span class="avatar-initials">{{ getUserInitials(user) }}</span>
           </div>

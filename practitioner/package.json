@@ -6,7 +6,8 @@
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "lint": "ng lint"
   },
   "private": true,
   "dependencies": {
@@ -24,9 +25,9 @@
     "@fullcalendar/interaction": "^6.1.19",
     "@fullcalendar/timegrid": "^6.1.19",
     "@livekit/track-processors": "^0.7.0",
-    "@ng-icons/core": "^33.0.0",
-    "@ng-icons/heroicons": "^33.0.0",
-    "@ng-icons/lucide": "^33.0.0",
+    "@ng-icons/core": "32.5.0",
+    "@ng-icons/heroicons": "32.5.0",
+    "@ng-icons/lucide": "32.5.0",
     "@ngx-translate/core": "^17.0.0",
     "@ngx-translate/http-loader": "^17.0.0",
     "google-libphonenumber": "^3.2.42",
@@ -42,6 +43,8 @@
     "@angular/build": "^20.3.1",
     "@angular/cli": "^20.3.1",
     "@angular/compiler-cli": "^20.3.0",
+    "@types/dom-mediacapture-record": "1.0.22",
+    "@types/dom-mediacapture-transform": "0.1.12",
     "@types/google-libphonenumber": "^7.4.30",
     "@types/jasmine": "~5.1.0",
     "angular-eslint": "19.6.0",

@@ -308,7 +308,7 @@ export class MediasoupService implements VideoCallImpl {
     }
   }
 
-  async switchSpeaker(_deviceId: string): Promise<void> {
+  async switchSpeaker(): Promise<void> {
     // Speaker selection happens at the HTMLMediaElement level via setSinkId;
     // the mediasoup signaling layer is not involved.
   }
@@ -317,7 +317,7 @@ export class MediasoupService implements VideoCallImpl {
     return false;
   }
 
-  async setBackgroundBlur(_enabled: boolean): Promise<void> {
+  async setBackgroundBlur(): Promise<void> {
     throw new Error('Background blur is not supported by this video provider');
   }
 
@@ -389,7 +389,7 @@ export class MediasoupService implements VideoCallImpl {
     // mediasoup-client is a CommonJS module; depending on the CJS/ESM interop
     // done by the bundler, the Device class may land on `.default`.
     const DeviceCtor =
-      (mediasoupClient as any).Device ?? (mediasoupClient as any).default?.Device;
+      mediasoupClient.Device ?? mediasoupClient.default?.Device;
     // Keep a local const so the non-null type survives the await below
     // (TypeScript drops narrowing of mutable class fields across awaits).
     const device = new DeviceCtor();

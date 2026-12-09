@@ -68,9 +68,11 @@ MAINTENANCE_MESSAGE = os.getenv(
 )
 MAINTENANCE_RETRY_AFTER = int(os.getenv("MAINTENANCE_RETRY_AFTER", 300))
 
-ALLOWED_HOSTS = [os.getenv("ALLOWED_HOST")]
-if os.getenv("ALLOWED_HOSTS"):
-    ALLOWED_HOSTS += os.getenv("ALLOWED_HOSTS").replace(" ", "").split(",")
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in (os.getenv("ALLOWED_HOSTS") or os.getenv("ALLOWED_HOST") or "").split(",")
+    if host.strip()
+]
 
 EMAIL_HOST = os.getenv("EMAIL_HOST")
 EMAIL_PORT = os.getenv("EMAIL_PORT", 25)
@@ -882,12 +884,12 @@ CONSTANCE_CONFIG = {
     ),
     "disable_password_login": (
         False,
-        gettext_noop("Disable password login for practitioners (SSO only)"),
+        gettext_noop("Disable password login for counsellors (SSO only)"),
     ),
     "enable_patient_password_login": (
         False,
         gettext_noop(
-            "Allow patients to log in with a password on the patient app; when off, patients authenticate with an email/SMS code instead. Practitioners and admins can always use password login."
+            "Allow students to use a password in the Student app. With this setting off, students sign in with an email or SMS code."
         ),
     ),
     "enable_registration": (
@@ -940,6 +942,10 @@ CONSTANCE_CONFIG = {
         gettext_noop(
             "Allow unauthenticated access to the organisations and reasons endpoints"
         ),
+    ),
+    "campus_booking_only": (
+        False,
+        gettext_noop("Limit student bookings to campus Call session and Chat session types"),
     ),
     "anonymous_booking_enabled": (
         False,
@@ -1176,7 +1182,7 @@ CONSTANCE_CONFIG_FIELDSETS = {
     gettext_noop("Security"): ("temporary_participant_token_expiry_hours",),
     gettext_noop("Uploads"): ("max_upload_size_mb",),
     gettext_noop("Authentication"): ("disable_password_login", "enable_patient_password_login", "enable_registration"),
-    gettext_noop("Visibility"): ("users_visibility", "patient_visibility", "patient_visibility_requires_confirmation", "public_organisations", "anonymous_booking_enabled"),
+    gettext_noop("Visibility"): ("users_visibility", "patient_visibility", "patient_visibility_requires_confirmation", "public_organisations", "campus_booking_only", "anonymous_booking_enabled"),
     gettext_noop("Video Features"): (
         "primary_video_provider",
         "enable_video_recording",

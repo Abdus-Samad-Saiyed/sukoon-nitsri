@@ -1,6 +1,6 @@
 <div class="video-consultation" [class.minimized]="isMinimized">
   @if (phase() === 'lobby') {
-    <app-pre-join-lobby (join)="onJoinFromLobby($event)" (close)="onLobbyClose()"></app-pre-join-lobby>
+    <app-pre-join-lobby (join)="onJoinFromLobby($event)" (cancelled)="onLobbyClose()"></app-pre-join-lobby>
   }
 
   @if (phase() === 'connecting') {
@@ -123,7 +123,9 @@
         }
       </div>
 
-      <div class="controls-bar" (click)="closeDeviceMenus()">
+      <!-- Device buttons handle keyboard input. The surrounding bar only catches clicks outside a menu. -->
+  <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
+  <div class="controls-bar" (keydown.escape)="closeDeviceMenus()" (click)="closeDeviceMenus()">
         <div class="controls-center">
           <!-- Microphone button group -->
           <div class="button-group" [class.inactive]="!isMicrophoneEnabled">
@@ -147,7 +149,9 @@
               <app-svg src="chevron-down" [svgStyle]="{'width.px': 14, 'height.px': 14}"></app-svg>
             </button>
             @if (showMicMenu) {
-              <div class="device-menu" (click)="$event.stopPropagation()">
+              <!-- The container only stops clicks from closing the device buttons' menu. -->
+        <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+        <div class="device-menu" (click)="$event.stopPropagation()">
                 <ul>
                   @for (mic of devices.microphones; track mic.deviceId) {
                     <li [class.active]="mic.deviceId === activeMicId">
@@ -181,7 +185,9 @@
               <app-svg src="chevron-down" [svgStyle]="{'width.px': 14, 'height.px': 14}"></app-svg>
             </button>
             @if (showCameraMenu) {
-              <div class="device-menu" (click)="$event.stopPropagation()">
+              <!-- The container only stops clicks from closing the device buttons' menu. -->
+        <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+        <div class="device-menu" (click)="$event.stopPropagation()">
                 <ul>
                   @for (cam of devices.cameras; track cam.deviceId) {
                     <li [class.active]="cam.deviceId === activeCameraId">

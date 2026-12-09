@@ -344,7 +344,7 @@ class UserDetailsSerializer(CustomFieldsMixin, serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {
                         "temporary": _(
-                            "Patient management is in temporary-only mode; temporary=False is not allowed."
+                            "Client management is set to temporary accounts. temporary=False is not allowed."
                         )
                     }
                 )

@@ -60,7 +60,10 @@
           } @else {
             <div class="appointments-list" [@listAnimation]="upcomingAppointments().length">
               @if (hasValidNextAppointment()) {
-                <div class="next-appointment-card" (click)="viewNextAppointment()" [@fadeIn]>
+                <div class="next-appointment-card" role="button" tabindex="0"
+      (keydown.enter)="$event.target === $event.currentTarget && (viewNextAppointment())"
+      (keydown.space)="$event.target === $event.currentTarget && $event.preventDefault(); $event.target === $event.currentTarget && (viewNextAppointment())"
+      (click)="viewNextAppointment()" [@fadeIn]>
                   <div class="appointment-left">
                     <div class="appointment-date">
                       <span class="day">{{ nextAppointment()!.scheduled_at | localDate:'dd' }}</span>
@@ -110,7 +113,10 @@
                 </div>
               }
               @for (appointment of upcomingAppointments(); track appointment.id) {
-                <div class="appointment-item" (click)="viewAppointment(appointment)">
+                <div class="appointment-item" role="button" tabindex="0"
+      (keydown.enter)="$event.target === $event.currentTarget && (viewAppointment(appointment))"
+      (keydown.space)="$event.target === $event.currentTarget && $event.preventDefault(); $event.target === $event.currentTarget && (viewAppointment(appointment))"
+      (click)="viewAppointment(appointment)">
                   <div class="appointment-date small">
                     <span class="day">{{ appointment.scheduled_at | localDate:'dd' }}</span>
                     <span class="month">{{ appointment.scheduled_at | localDate:'MMM' }}</span>

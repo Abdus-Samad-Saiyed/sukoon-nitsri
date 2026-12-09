@@ -114,7 +114,10 @@
         {
         <div
           class="message-image-attachment"
-          (click)="openImageViewer(message)">
+          role="button" tabindex="0"
+      (keydown.enter)="$event.target === $event.currentTarget && (openImageViewer(message))"
+      (keydown.space)="$event.target === $event.currentTarget && $event.preventDefault(); $event.target === $event.currentTarget && (openImageViewer(message))"
+      (click)="openImageViewer(message)">
           <img
             [src]="getImageUrl(message.id)"
             [alt]="message.attachment.file_name"

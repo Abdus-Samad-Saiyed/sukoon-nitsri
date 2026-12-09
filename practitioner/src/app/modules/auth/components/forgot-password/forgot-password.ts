@@ -1,4 +1,4 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { TranslatePipe } from '@ngx-translate/core';
 import { Input } from '../../../../shared/ui-components/input/input';
 import { Button } from '../../../../shared/ui-components/button/button';

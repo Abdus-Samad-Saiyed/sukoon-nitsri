@@ -9,7 +9,6 @@ import { Button } from '../../../../shared/ui-components/button/button';
 import { Svg } from '../../../../shared/ui-components/svg/svg';
 import { Loader } from '../../../../shared/components/loader/loader';
 import { Badge } from '../../../../shared/components/badge/badge';
-import { ConsultationRowItem } from '../../../../shared/components/consultation-row-item/consultation-row-item';
 import { TypographyTypeEnum } from '../../../../shared/constants/typography';
 import { BadgeTypeEnum } from '../../../../shared/constants/badge';
 import {
@@ -24,7 +23,6 @@ import {
   Appointment,
   DashboardNextAppointment,
   AppointmentType,
-  AppointmentStatus,
   isJoinableAppointmentStatus,
 } from '../../../../core/models/consultation';
 import { getErrorMessage } from '../../../../core/utils/error-helper';

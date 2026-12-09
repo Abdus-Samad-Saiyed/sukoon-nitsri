@@ -2,11 +2,11 @@
 set -euo pipefail
 
 # ==============================================================================
-# Sukoon @ NITSRI - Friendly VM Deployment Script
+# Sukoon @ NITSRI - All-in-One Ubuntu VM Bootstrap & Deployment Script
 #
-# Pulls the latest code from a chosen Git repository & branch, builds only the
-# Docker services you want updated, safely runs database migrations/backups, and
-# brings the whole stack back up with live health checks.
+# Designed to run directly after cloning the repository to ~/ on a fresh
+# Ubuntu VM (no pre-installed Docker, Nginx, Certbot, curl, openssl, or .env
+# required), as well as for repeat updates.
 #
 # Run interactively with no arguments:
 #   ./deploy/scripts/deploy.sh
@@ -14,10 +14,11 @@ set -euo pipefail
 # Or run non-interactively using flags (see --help).
 # ==============================================================================
 
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-# Defaults (resolved dynamically after inspecting git)
 DEFAULT_REMOTE_URL="https://github.com/Abdus-Samad-Saiyed/sukoon-nitsri.git"
 DEFAULT_BRANCH="nit-srinagar"
 
@@ -29,14 +30,20 @@ DO_MIGRATE=""       # yes | no
 DO_BOOTSTRAP=""     # yes | no
 NO_CACHE=""         # yes | no
 DO_PRUNE=""         # yes | no
+DO_SETUP_VM=""      # yes | no
+DO_HOST_NGINX=""    # yes | no
+DO_TLS=""           # yes | no
+DO_FIREWALL=""      # yes | no
+RECONFIGURE="no"
 SKIP_PULL="no"
 AUTO_YES="no"
+IS_FRESH_DB="no"
+GENERATED_ADMIN_PW=""
 
 DC=(docker compose)
 DOCKER_CMD=(docker)
 SUDO_CMD=""
 
-# Colors when running in an interactive terminal
 if [ -t 1 ]; then
   C_RESET=$'\033[0m'
   C_BOLD=$'\033[1m'
@@ -57,28 +64,36 @@ header()  { printf "\n%s=== %s ===%s\n" "${C_BOLD}${C_CYAN}" "$*" "${C_RESET}"; 
 
 usage() {
   cat <<'EOF'
-Sukoon @ NITSRI - Deployment Helper
+Sukoon @ NITSRI - Ubuntu VM Bootstrap & Deployment Helper
 
 Usage:
   ./deploy/scripts/deploy.sh [options]
 
-If run without options in a terminal, you will be guided step by step with
-plain-English questions and safe defaults (just press Enter to accept).
+Works on both a brand-new Ubuntu VM (cloned straight into ~/) and existing
+deployments. Installs missing OS tools & Docker, generates all secrets/hashes/
+keys in .env, configures host Nginx + TLS + firewall, builds containers, runs
+migrations & tenant provisioning, and verifies health checks.
 
 Options:
   --repo <url|remote>   Git repository URL or remote name to pull from
                         (default: current 'origin' remote)
   --branch <name>       Branch to pull and deploy (default: current branch)
   --skip-pull           Skip git pull and deploy the code already on disk
+  --reconfigure         Re-prompt for domain, LiveKit, admin email, and SMTP
+  --setup-vm            Install missing OS packages/Docker & configure Nginx/UFW
+  --no-setup-vm         Skip OS package installation and host Nginx/TLS/UFW setup
+  --tls                 Attempt Let's Encrypt HTTPS certificate setup via Certbot
+  --no-tls              Skip Certbot HTTPS setup
   --scope <name>        What to rebuild:
                           all       Everything (Backend, Admin, Student, Counsellor)
                           backend   Backend API, Celery & Django Admin only
                           frontend  Student & Counsellor web apps only
                           config    Gateway Nginx & portal landing page only (instant)
+  --backup              Create pre-deployment PostgreSQL backup
   --no-backup           Skip pre-deployment PostgreSQL backup
   --migrate             Run Django database migrations before starting app
   --no-migrate          Skip Django database migrations
-  --bootstrap           Run first-time tenant setup (new empty server only!)
+  --bootstrap           Run first-time tenant setup (auto-enabled on fresh DB)
   --no-cache            Clean rebuild without Docker layer cache (slower)
   --prune               Remove old unused Docker images after deploy
   --no-prune            Keep old Docker images after deploy
@@ -86,34 +101,37 @@ Options:
   -h, --help            Show this help text and exit
 
 Examples:
-  # Guided interactive deployment on the VM
-  ./deploy/scripts/deploy.sh
+  # Fresh Ubuntu VM: clone repo to ~/ and run guided setup
+  git clone https://github.com/Abdus-Samad-Saiyed/sukoon-nitsri.git ~/sukoon-nitsri
+  cd ~/sukoon-nitsri && ./deploy/scripts/deploy.sh
 
-  # Quick unattended full update from the default repo & branch
-  ./deploy/scripts/deploy.sh -y --scope all
-
-  # Pull from a fork and rebuild only the Student & Counsellor web apps
-  ./deploy/scripts/deploy.sh --repo https://github.com/user/sukoon-nitsri.git --branch main --scope frontend -y
+  # Unattended full setup/update
+  ./deploy/scripts/deploy.sh -y --setup-vm --scope all
 EOF
 }
 
 parse_args() {
   while [ $# -gt 0 ]; do
     case "$1" in
-      --repo)       REPO_INPUT="${2:?--repo requires a value}"; shift 2 ;;
-      --branch)     BRANCH="${2:?--branch requires a value}"; shift 2 ;;
-      --skip-pull)  SKIP_PULL="yes"; shift ;;
-      --scope)      SCOPE="${2:?--scope requires a value}"; shift 2 ;;
-      --no-backup)  DO_BACKUP="no"; shift ;;
-      --backup)     DO_BACKUP="yes"; shift ;;
-      --migrate)    DO_MIGRATE="yes"; shift ;;
-      --no-migrate) DO_MIGRATE="no"; shift ;;
-      --bootstrap)  DO_BOOTSTRAP="yes"; shift ;;
-      --no-cache)   NO_CACHE="yes"; shift ;;
-      --prune)      DO_PRUNE="yes"; shift ;;
-      --no-prune)   DO_PRUNE="no"; shift ;;
-      -y|--yes)     AUTO_YES="yes"; shift ;;
-      -h|--help)    usage; exit 0 ;;
+      --repo)        REPO_INPUT="${2:?--repo requires a value}"; shift 2 ;;
+      --branch)      BRANCH="${2:?--branch requires a value}"; shift 2 ;;
+      --skip-pull)   SKIP_PULL="yes"; shift ;;
+      --reconfigure) RECONFIGURE="yes"; shift ;;
+      --setup-vm)    DO_SETUP_VM="yes"; shift ;;
+      --no-setup-vm) DO_SETUP_VM="no"; DO_HOST_NGINX="no"; DO_TLS="no"; DO_FIREWALL="no"; shift ;;
+      --tls)         DO_TLS="yes"; shift ;;
+      --no-tls)      DO_TLS="no"; shift ;;
+      --scope)       SCOPE="${2:?--scope requires a value}"; shift 2 ;;
+      --no-backup)   DO_BACKUP="no"; shift ;;
+      --backup)      DO_BACKUP="yes"; shift ;;
+      --migrate)     DO_MIGRATE="yes"; shift ;;
+      --no-migrate)  DO_MIGRATE="no"; shift ;;
+      --bootstrap)   DO_BOOTSTRAP="yes"; shift ;;
+      --no-cache)    NO_CACHE="yes"; shift ;;
+      --prune)       DO_PRUNE="yes"; shift ;;
+      --no-prune)    DO_PRUNE="no"; shift ;;
+      -y|--yes)      AUTO_YES="yes"; shift ;;
+      -h|--help)     usage; exit 0 ;;
       *)
         error "Unknown option: $1"
         echo "Run '$0 --help' to see available options." >&2
@@ -146,9 +164,19 @@ ask_text() {
   fi
 }
 
+ask_secret() {
+  local prompt="$1"
+  local hint="$2"
+  local reply=""
+  printf "%s%s%s [%s]: " "${C_BOLD}" "${prompt}" "${C_RESET}" "${hint}" >&2
+  read -r -s reply
+  printf "\n" >&2
+  printf "%s" "${reply}"
+}
+
 ask_yes_no() {
   local prompt="$1"
-  local default="$2"   # yes or no
+  local default="$2"
   local hint="y/N"
   [ "${default}" = "yes" ] && hint="Y/n"
 
@@ -169,28 +197,208 @@ ask_yes_no() {
   done
 }
 
-detect_docker() {
-  if ! command -v docker >/dev/null 2>&1; then
-    error "Docker is not installed or not in PATH."
+init_privilege() {
+  if [ "$(id -u)" -eq 0 ]; then
+    SUDO_CMD=""
+  elif command -v sudo >/dev/null 2>&1; then
+    SUDO_CMD="sudo"
+  else
+    error "This script requires root or sudo privileges to configure system packages and Docker."
     exit 1
+  fi
+}
+
+run_root() {
+  if [ -n "${SUDO_CMD}" ]; then
+    sudo "$@"
+  else
+    "$@"
+  fi
+}
+
+run_git() {
+  git -c safe.directory="${REPO_DIR}" "$@"
+}
+
+is_ubuntu_or_debian() {
+  [ -r /etc/os-release ] && grep -qiE '^(ID|ID_LIKE)=.*(ubuntu|debian)' /etc/os-release
+}
+
+wait_for_apt_locks() {
+  local waited=0
+  local lock
+  while [ "${waited}" -lt 120 ]; do
+    local busy="no"
+    for lock in /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock; do
+      if [ -e "${lock}" ] && command -v fuser >/dev/null 2>&1 && run_root fuser "${lock}" >/dev/null 2>&1; then
+        busy="yes"
+        break
+      fi
+    done
+    [ "${busy}" = "no" ] && return 0
+    if [ "${waited}" -eq 0 ]; then
+      info "Waiting for background apt/dpkg lock (e.g. unattended-upgrades) to clear..."
+    fi
+    sleep 3
+    waited=$(( waited + 3 ))
+  done
+}
+
+apt_install() {
+  wait_for_apt_locks
+  run_root env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  wait_for_apt_locks
+  run_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
+}
+
+is_ipv4_or_local() {
+  local host="$1"
+  [[ "${host}" == "localhost" ]] || [[ "${host}" == "127.0.0.1" ]] || [[ "${host}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+}
+
+detect_public_ip() {
+  local ip=""
+  if command -v curl >/dev/null 2>&1; then
+    ip="$(curl -fsS --max-time 3 https://api.ipify.org 2>/dev/null || true)"
+  fi
+  if [ -z "${ip}" ] && command -v hostname >/dev/null 2>&1; then
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+  fi
+  printf "%s" "${ip:-127.0.0.1}"
+}
+
+ensure_ubuntu_prereqs() {
+  if ! is_ubuntu_or_debian; then
+    warn "Non-Ubuntu/Debian OS detected; skipping automatic apt package installation."
+    return 0
+  fi
+
+  local missing_pkgs=()
+  command -v curl >/dev/null 2>&1 || missing_pkgs+=(curl)
+  command -v openssl >/dev/null 2>&1 || missing_pkgs+=(openssl)
+  command -v gpg >/dev/null 2>&1 || missing_pkgs+=(gnupg)
+  [ -d /etc/ssl/certs ] || missing_pkgs+=(ca-certificates)
+  if [ "${SKIP_PULL}" != "yes" ] && ! command -v git >/dev/null 2>&1; then
+    missing_pkgs+=(git)
+  fi
+  if [ "${DO_HOST_NGINX:-yes}" != "no" ]; then
+    command -v nginx >/dev/null 2>&1 || missing_pkgs+=(nginx)
+    command -v certbot >/dev/null 2>&1 || missing_pkgs+=(certbot python3-certbot-nginx)
+  fi
+  if [ "${DO_FIREWALL:-yes}" != "no" ]; then
+    command -v ufw >/dev/null 2>&1 || missing_pkgs+=(ufw)
+  fi
+
+  if [ "${#missing_pkgs[@]}" -gt 0 ]; then
+    if [ "${DO_SETUP_VM}" = "no" ]; then
+      warn "Missing system packages (${missing_pkgs[*]}); skipped due to --no-setup-vm."
+    elif [ "${AUTO_YES}" = "yes" ] || [ "${DO_SETUP_VM}" = "yes" ] || [ ! -t 0 ] ||
+        [ "$(ask_yes_no "Install missing Ubuntu packages (${missing_pkgs[*]})?" "yes")" = "yes" ]; then
+      header "Installing missing Ubuntu prerequisites"
+      apt_install ca-certificates "${missing_pkgs[@]}"
+      success "Installed required Ubuntu packages."
+    fi
+  fi
+}
+
+install_docker_ubuntu() {
+  if ! is_ubuntu_or_debian; then
+    error "Docker Engine & Compose v2 are required. Install them from https://docs.docker.com/engine/install/."
+    exit 1
+  fi
+
+  header "Installing Docker Engine & Compose plugin (Ubuntu)"
+  apt_install ca-certificates curl gnupg lsb-release
+
+  . /etc/os-release
+  local distro_id="${ID:-ubuntu}"
+  local codename="${VERSION_CODENAME:-${UBUNTU_CODENAME:-}}"
+  if [ -z "${codename}" ] && command -v lsb_release >/dev/null 2>&1; then
+    codename="$(lsb_release -cs)"
+  fi
+  if [ "${distro_id}" != "debian" ]; then
+    distro_id="ubuntu"
+  fi
+
+  run_root install -m 0755 -d /etc/apt/keyrings
+  run_root curl -fsSL "https://download.docker.com/linux/${distro_id}/gpg" -o /etc/apt/keyrings/docker.asc
+  run_root chmod a+r /etc/apt/keyrings/docker.asc
+
+  local arch
+  arch="$(dpkg --print-architecture)"
+  printf "deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n" \
+    "${arch}" "${distro_id}" "${codename}" | run_root tee /etc/apt/sources.list.d/docker.list >/dev/null
+
+  apt_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  configure_docker_daemon
+  success "Docker Engine and Compose plugin installed."
+}
+
+configure_docker_daemon() {
+  if [ ! -f /etc/docker/daemon.json ]; then
+    run_root install -m 0755 -d /etc/docker
+    cat <<'EOF' | run_root tee /etc/docker/daemon.json >/dev/null
+{
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "10m",
+    "max-file": "3"
+  }
+}
+EOF
+    info "Configured Docker daemon log rotation in /etc/docker/daemon.json."
+  fi
+
+  if command -v systemctl >/dev/null 2>&1; then
+    run_root systemctl enable --now docker >/dev/null 2>&1 || run_root systemctl start docker
+  fi
+
+  local target_user="${SUDO_USER:-${USER:-}}"
+  if [ -n "${target_user}" ] && [ "${target_user}" != "root" ] && getent group docker >/dev/null 2>&1; then
+    if ! id -nG "${target_user}" 2>/dev/null | grep -qw docker; then
+      run_root usermod -aG docker "${target_user}" || true
+      info "Added '${target_user}' to the 'docker' group (takes effect on next login; using sudo for this run)."
+    fi
+  fi
+}
+
+detect_docker() {
+  local needs_docker="no"
+  if ! command -v docker >/dev/null 2>&1; then
+    needs_docker="yes"
+  elif ! docker compose version >/dev/null 2>&1 && ! run_root docker compose version >/dev/null 2>&1; then
+    needs_docker="yes"
+  fi
+
+  if [ "${needs_docker}" = "yes" ]; then
+    if [ "${DO_SETUP_VM}" = "no" ]; then
+      error "Docker Engine & Compose v2 are required. Re-run without --no-setup-vm."
+      exit 1
+    elif [ "${AUTO_YES}" = "yes" ] || [ "${DO_SETUP_VM}" = "yes" ] || [ ! -t 0 ] ||
+        [ "$(ask_yes_no "Docker Engine / Compose plugin is not installed. Install official Docker packages now?" "yes")" = "yes" ]; then
+      install_docker_ubuntu
+    else
+      error "Docker is required to run Sukoon. Aborting."
+      exit 1
+    fi
+  else
+    configure_docker_daemon
   fi
 
   if docker info >/dev/null 2>&1; then
     DC=(docker compose)
     DOCKER_CMD=(docker)
-    SUDO_CMD=""
-  elif command -v sudo >/dev/null 2>&1 && sudo docker info >/dev/null 2>&1; then
+  elif [ -n "${SUDO_CMD}" ] && sudo docker info >/dev/null 2>&1; then
     DC=(sudo docker compose)
     DOCKER_CMD=(sudo docker)
-    SUDO_CMD="sudo"
     info "Using 'sudo' for Docker commands."
   else
-    error "Cannot access the Docker daemon. Ensure Docker is running and you have permission (or sudo)."
+    error "Cannot access the Docker daemon. Check 'sudo systemctl status docker'."
     exit 1
   fi
 
-  if ! "${DC[@]}" version >/dev/null 2>&1; then
-    error "'docker compose' plugin is required."
+  if ! "${DC[@]}" up --help | grep -F -- " --wait" >/dev/null; then
+    error "Docker Compose with 'up --wait' is required. Install/upgrade docker-compose-plugin."
     exit 1
   fi
 }
@@ -201,6 +409,15 @@ rand_hex() {
     openssl rand -hex "${bytes}"
   else
     head -c "${bytes}" /dev/urandom | od -An -tx1 | tr -d ' \n'
+  fi
+}
+
+rand_password() {
+  local bytes="${1:-18}"
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -base64 "${bytes}" | tr -dc 'A-Za-z0-9' | head -c 24
+  else
+    rand_hex 12
   fi
 }
 
@@ -230,10 +447,22 @@ set_env_var() {
   mv "${tmp_file}" "${file}"
 }
 
+detect_fresh_db() {
+  local pg_dir="${REPO_DIR}/data/postgres_data"
+  IS_FRESH_DB="yes"
+  if [ -d "${pg_dir}" ]; then
+    if [ ! -r "${pg_dir}" ] || [ -n "$(ls -A "${pg_dir}" 2>/dev/null || true)" ]; then
+      IS_FRESH_DB="no"
+    fi
+  fi
+}
+
 ensure_env_config() {
   local env_file="${REPO_DIR}/.env"
+  local had_env="yes"
+  [ -f "${env_file}" ] || had_env="no"
 
-  if [ ! -f "${env_file}" ]; then
+  if [ "${had_env}" = "no" ]; then
     if [ -f "${REPO_DIR}/deploy/.env.example" ]; then
       cp "${REPO_DIR}/deploy/.env.example" "${env_file}"
       success "Created ${env_file} from deploy/.env.example."
@@ -250,22 +479,138 @@ ensure_env_config() {
 
   local changed=0
 
-  # Core Django secret
+  # First-run or --reconfigure interactive domain/admin/SMTP setup
+  if [ "${had_env}" = "no" ] || [ "${RECONFIGURE}" = "yes" ]; then
+    local detected_ip default_domain domain_input lk_host admin_email_input admin_pw_input use_nginx
+    detected_ip="$(detect_public_ip)"
+    default_domain="${TENANT_PRIMARY_DOMAIN:-}"
+    if [ -z "${default_domain}" ] || [ "${default_domain}" = "sukoon.campus-nexus.online" ]; then
+      default_domain="${detected_ip}"
+    fi
+
+    if [ "${AUTO_YES}" != "yes" ] && [ -t 0 ]; then
+      header "Initial Server & Domain Configuration"
+      echo "${C_DIM}Enter a DNS domain (for HTTPS via Nginx + Certbot) or your VM IP (${detected_ip}) for HTTP.${C_RESET}"
+      domain_input="$(ask_text "Primary domain or VM IP" "${default_domain}")"
+
+      if is_ipv4_or_local "${domain_input}"; then
+        use_nginx="$(ask_yes_no "Put host Nginx in front on port 80?" "yes")"
+        if [ "${use_nginx}" = "yes" ]; then
+          DO_HOST_NGINX="yes"
+          DO_TLS="no"
+          set_env_var "${env_file}" "GATEWAY_BIND" "127.0.0.1"
+          set_env_var "${env_file}" "GATEWAY_PORT" "8090"
+          set_env_var "${env_file}" "PRACTITIONER_BASE_URL" "http://${domain_input}/counsellor"
+          set_env_var "${env_file}" "PATIENT_BASE_URL" "http://${domain_input}/student"
+          set_env_var "${env_file}" "BACKEND_BASE_URL" "http://${domain_input}"
+          set_env_var "${env_file}" "CSRF_TRUSTED_ORIGINS" "http://${domain_input}"
+        else
+          DO_HOST_NGINX="no"
+          DO_TLS="no"
+          set_env_var "${env_file}" "GATEWAY_BIND" "0.0.0.0"
+          set_env_var "${env_file}" "GATEWAY_PORT" "8090"
+          set_env_var "${env_file}" "PRACTITIONER_BASE_URL" "http://${domain_input}:8090/counsellor"
+          set_env_var "${env_file}" "PATIENT_BASE_URL" "http://${domain_input}:8090/student"
+          set_env_var "${env_file}" "BACKEND_BASE_URL" "http://${domain_input}:8090"
+          set_env_var "${env_file}" "CSRF_TRUSTED_ORIGINS" "http://${domain_input}:8090"
+        fi
+        set_env_var "${env_file}" "TENANT_PRIMARY_DOMAIN" "${domain_input}"
+        set_env_var "${env_file}" "LIVEKIT_URL" "http://${domain_input}:7880"
+        set_env_var "${env_file}" "ALLOWED_HOSTS" "${domain_input},localhost,127.0.0.1"
+      else
+        lk_host="$(ask_text "LiveKit subdomain" "lk.${domain_input}")"
+        DO_HOST_NGINX="${DO_HOST_NGINX:-yes}"
+        set_env_var "${env_file}" "TENANT_PRIMARY_DOMAIN" "${domain_input}"
+        set_env_var "${env_file}" "GATEWAY_BIND" "127.0.0.1"
+        set_env_var "${env_file}" "GATEWAY_PORT" "8090"
+        set_env_var "${env_file}" "PRACTITIONER_BASE_URL" "https://${domain_input}/counsellor"
+        set_env_var "${env_file}" "PATIENT_BASE_URL" "https://${domain_input}/student"
+        set_env_var "${env_file}" "BACKEND_BASE_URL" "https://${domain_input}"
+        set_env_var "${env_file}" "LIVEKIT_URL" "https://${lk_host}"
+        set_env_var "${env_file}" "CSRF_TRUSTED_ORIGINS" "https://${domain_input},http://${domain_input}"
+        set_env_var "${env_file}" "ALLOWED_HOSTS" "${domain_input},localhost,127.0.0.1"
+      fi
+
+      local default_admin_email="admin@nitsri.ac.in"
+      if ! is_ipv4_or_local "${domain_input}"; then
+        default_admin_email="admin@${domain_input}"
+      fi
+      admin_email_input="$(ask_text "Initial admin email" "${SUPERUSER_EMAIL:-${default_admin_email}}")"
+      set_env_var "${env_file}" "SUPERUSER_EMAIL" "${admin_email_input}"
+
+      admin_pw_input="$(ask_secret "Initial admin password" "leave blank to auto-generate strong password")"
+      if [ -n "${admin_pw_input}" ]; then
+        set_env_var "${env_file}" "SUPERUSER_PASSWORD" "${admin_pw_input}"
+      fi
+
+      if [ "$(ask_yes_no "Configure SMTP email credentials now (for verification codes & notifications)?" "no")" = "yes" ]; then
+        set_env_var "${env_file}" "EMAIL_HOST" "$(ask_text "SMTP host" "${EMAIL_HOST:-smtp.gmail.com}")"
+        set_env_var "${env_file}" "EMAIL_PORT" "$(ask_text "SMTP port" "${EMAIL_PORT:-587}")"
+        set_env_var "${env_file}" "EMAIL_USE_TLS" "$(ask_text "Use STARTTLS (True/False)" "${EMAIL_USE_TLS:-True}")"
+        set_env_var "${env_file}" "EMAIL_HOST_USER" "$(ask_text "SMTP username" "${EMAIL_HOST_USER:-}")"
+        local smtp_pw
+        smtp_pw="$(ask_secret "SMTP password" "hidden")"
+        [ -n "${smtp_pw}" ] && set_env_var "${env_file}" "EMAIL_HOST_PASSWORD" "${smtp_pw}"
+        set_env_var "${env_file}" "DEFAULT_FROM_EMAIL" "$(ask_text "From email address" "${DEFAULT_FROM_EMAIL:-noreply@${domain_input}}")"
+      fi
+      changed=1
+    elif [ "${had_env}" = "no" ]; then
+      # Non-interactive fresh VM: use detected IP if domain is still the example placeholder
+      if [ -z "${TENANT_PRIMARY_DOMAIN:-}" ] || [ "${TENANT_PRIMARY_DOMAIN:-}" = "sukoon.campus-nexus.online" ]; then
+        set_env_var "${env_file}" "TENANT_PRIMARY_DOMAIN" "${detected_ip}"
+        set_env_var "${env_file}" "GATEWAY_BIND" "127.0.0.1"
+        set_env_var "${env_file}" "GATEWAY_PORT" "8090"
+        set_env_var "${env_file}" "PRACTITIONER_BASE_URL" "http://${detected_ip}/counsellor"
+        set_env_var "${env_file}" "PATIENT_BASE_URL" "http://${detected_ip}/student"
+        set_env_var "${env_file}" "BACKEND_BASE_URL" "http://${detected_ip}"
+        set_env_var "${env_file}" "LIVEKIT_URL" "http://${detected_ip}:7880"
+        set_env_var "${env_file}" "CSRF_TRUSTED_ORIGINS" "http://${detected_ip}"
+        set_env_var "${env_file}" "ALLOWED_HOSTS" "${detected_ip},localhost,127.0.0.1"
+        changed=1
+      fi
+    fi
+
+    set -a
+    # shellcheck disable=SC1091
+    . "${env_file}"
+    set +a
+  fi
+
+  # Core Django secret (64-char hex)
   if [ -z "${DJANGOSECRET_KEY:-}" ] || [ "${DJANGOSECRET_KEY:-}" = "changeme" ] || [[ "${DJANGOSECRET_KEY:-}" == changeme* ]]; then
     DJANGOSECRET_KEY="$(rand_hex 32)"
     set_env_var "${env_file}" "DJANGOSECRET_KEY" "${DJANGOSECRET_KEY}"
-    info "Generated random DJANGOSECRET_KEY in .env."
+    info "Generated 64-char DJANGOSECRET_KEY in .env."
     changed=1
   fi
 
-  # LiveKit API key + 48-char secret (required by --config /etc/livekit.yaml)
-  if [ -z "${LIVEKIT_API_KEY:-}" ] || [ "${LIVEKIT_API_KEY:-}" = "devkey" ] || [[ "${LIVEKIT_API_KEY:-}" == changeme* ]]; then
+  # Attachment encryption-at-rest key (distinct 64-char hex; enable automatically on fresh DB)
+  if [ -z "${BLOB_ENCRYPTION_KEY:-}" ] || [ "${#BLOB_ENCRYPTION_KEY}" -lt 32 ] || [ "${BLOB_ENCRYPTION_KEY:-}" = "${DJANGOSECRET_KEY}" ]; then
+    BLOB_ENCRYPTION_KEY="$(rand_hex 32)"
+    while [ "${BLOB_ENCRYPTION_KEY}" = "${DJANGOSECRET_KEY}" ]; do
+      BLOB_ENCRYPTION_KEY="$(rand_hex 32)"
+    done
+    set_env_var "${env_file}" "BLOB_ENCRYPTION_KEY" "${BLOB_ENCRYPTION_KEY}"
+    info "Generated 64-char BLOB_ENCRYPTION_KEY in .env."
+    changed=1
+  fi
+  if [ -z "${BLOB_ENCRYPTION:-}" ]; then
+    if [ "${IS_FRESH_DB}" = "yes" ]; then
+      set_env_var "${env_file}" "BLOB_ENCRYPTION" "True"
+      info "Enabled BLOB_ENCRYPTION=True for fresh deployment."
+    else
+      set_env_var "${env_file}" "BLOB_ENCRYPTION" "False"
+    fi
+    changed=1
+  fi
+
+  # LiveKit API key + 48-char secret
+  if [ -z "${LIVEKIT_API_KEY:-}" ] || [ "${LIVEKIT_API_KEY:-}" = "devkey" ] || [ "${LIVEKIT_API_KEY:-}" = "sukoon_livekit" ] || [[ "${LIVEKIT_API_KEY:-}" == changeme* ]]; then
     LIVEKIT_API_KEY="sukoon_$(rand_hex 6)"
     set_env_var "${env_file}" "LIVEKIT_API_KEY" "${LIVEKIT_API_KEY}"
     info "Generated random LIVEKIT_API_KEY in .env."
     changed=1
   fi
-
   if [ -z "${LIVEKIT_API_SECRET:-}" ] || [ "${#LIVEKIT_API_SECRET}" -lt 32 ] || [ "${LIVEKIT_API_SECRET:-}" = "secret" ] || [[ "${LIVEKIT_API_SECRET:-}" == changeme* ]]; then
     LIVEKIT_API_SECRET="$(rand_hex 24)"
     set_env_var "${env_file}" "LIVEKIT_API_SECRET" "${LIVEKIT_API_SECRET}"
@@ -273,118 +618,147 @@ ensure_env_config() {
     changed=1
   fi
 
-  # Only generate DB password automatically on a brand new Postgres volume.
-  # postgres_data is chmod 0700 owned by uid 999, so an unreadable dir also
-  # means an initialized database exists and must keep its existing password.
-  local pg_dir="${REPO_DIR}/data/postgres_data"
-  local pg_initialized="no"
-  if [ -d "${pg_dir}" ]; then
-    if [ ! -r "${pg_dir}" ] || [ -n "$(ls -A "${pg_dir}" 2>/dev/null || true)" ]; then
-      pg_initialized="yes"
-    fi
-  fi
-  if [ "${pg_initialized}" = "no" ]; then
+  # Database password + superuser credentials on fresh DB
+  if [ "${IS_FRESH_DB}" = "yes" ]; then
     if [ -z "${DATABASE_PASSWORD:-}" ] || [ "${DATABASE_PASSWORD:-}" = "hcw" ]; then
       DATABASE_PASSWORD="$(rand_hex 16)"
       set_env_var "${env_file}" "DATABASE_PASSWORD" "${DATABASE_PASSWORD}"
       info "Generated random DATABASE_PASSWORD for new database."
       changed=1
     fi
+    if [ -z "${SUPERUSER_EMAIL:-}" ]; then
+      SUPERUSER_EMAIL="admin@nitsri.ac.in"
+      set_env_var "${env_file}" "SUPERUSER_EMAIL" "${SUPERUSER_EMAIL}"
+      changed=1
+    fi
+    if [ -z "${SUPERUSER_PASSWORD:-}" ] || [ "${SUPERUSER_PASSWORD:-}" = "admin" ] || [[ "${SUPERUSER_PASSWORD:-}" == changeme* ]]; then
+      SUPERUSER_PASSWORD="$(rand_password 18)"
+      GENERATED_ADMIN_PW="${SUPERUSER_PASSWORD}"
+      set_env_var "${env_file}" "SUPERUSER_PASSWORD" "${SUPERUSER_PASSWORD}"
+      info "Generated strong SUPERUSER_PASSWORD in .env."
+      changed=1
+    fi
   fi
 
-  # Standard Sukoon defaults & old subpath migration
+  # Remaining Sukoon defaults
   local domain="${TENANT_PRIMARY_DOMAIN:-sukoon.campus-nexus.online}"
-  if [ -z "${TENANT_SCHEMA:-}" ]; then
-    set_env_var "${env_file}" "TENANT_SCHEMA" "sukoon"
-    changed=1
-  fi
-  if [ -z "${TENANT_NAME:-}" ]; then
-    set_env_var "${env_file}" "TENANT_NAME" "Sukoon @ NITSRI"
-    changed=1
-  fi
-  if [ -z "${TENANT_PRIMARY_DOMAIN:-}" ]; then
-    set_env_var "${env_file}" "TENANT_PRIMARY_DOMAIN" "${domain}"
-    changed=1
-  fi
+  if [ -z "${TENANT_SCHEMA:-}" ]; then set_env_var "${env_file}" "TENANT_SCHEMA" "sukoon"; changed=1; fi
+  if [ -z "${TENANT_NAME:-}" ]; then set_env_var "${env_file}" "TENANT_NAME" "Sukoon @ NITSRI"; changed=1; fi
+  if [ -z "${TENANT_PRIMARY_DOMAIN:-}" ]; then set_env_var "${env_file}" "TENANT_PRIMARY_DOMAIN" "${domain}"; changed=1; fi
+  if [ -z "${SUKOON_ANONYMOUS_BOOKING:-}" ]; then set_env_var "${env_file}" "SUKOON_ANONYMOUS_BOOKING" "true"; changed=1; fi
   if [ -z "${PRACTITIONER_BASE_URL:-}" ] || [[ "${PRACTITIONER_BASE_URL:-}" == */practitioner ]]; then
     set_env_var "${env_file}" "PRACTITIONER_BASE_URL" "https://${domain}/counsellor"
-    info "Set PRACTITIONER_BASE_URL to https://${domain}/counsellor."
     changed=1
   fi
   if [ -z "${PATIENT_BASE_URL:-}" ] || [[ "${PATIENT_BASE_URL:-}" == */patient ]]; then
     set_env_var "${env_file}" "PATIENT_BASE_URL" "https://${domain}/student"
-    info "Set PATIENT_BASE_URL to https://${domain}/student."
     changed=1
   fi
-  if [ -z "${LIVEKIT_URL:-}" ]; then
-    set_env_var "${env_file}" "LIVEKIT_URL" "https://lk.campus-nexus.online"
-    changed=1
-  fi
-  if [ -z "${DEFAULT_TIME_ZONE:-}" ]; then
-    set_env_var "${env_file}" "DEFAULT_TIME_ZONE" "Asia/Kolkata"
-    changed=1
-  fi
-  if [ -z "${CSRF_TRUSTED_ORIGINS:-}" ]; then
-    set_env_var "${env_file}" "CSRF_TRUSTED_ORIGINS" "https://${domain}"
-    changed=1
-  fi
-  if [ -z "${ALLOWED_HOSTS:-}" ]; then
-    set_env_var "${env_file}" "ALLOWED_HOSTS" "${domain},localhost,127.0.0.1"
-    changed=1
-  fi
-  if [ -z "${DEBUG:-}" ]; then
-    set_env_var "${env_file}" "DEBUG" "False"
-    changed=1
-  fi
-  if [ -z "${GATEWAY_PORT:-}" ]; then
-    set_env_var "${env_file}" "GATEWAY_PORT" "8090"
+  if [ -z "${LIVEKIT_URL:-}" ]; then set_env_var "${env_file}" "LIVEKIT_URL" "https://lk.${domain}"; changed=1; fi
+  if [ -z "${LIVEKIT_INTERNAL_URL+x}" ]; then set_env_var "${env_file}" "LIVEKIT_INTERNAL_URL" "http://livekit:7880"; changed=1; fi
+  if [ -z "${DEFAULT_TIME_ZONE:-}" ]; then set_env_var "${env_file}" "DEFAULT_TIME_ZONE" "Asia/Kolkata"; changed=1; fi
+  if [ -z "${CSRF_TRUSTED_ORIGINS:-}" ]; then set_env_var "${env_file}" "CSRF_TRUSTED_ORIGINS" "https://${domain}"; changed=1; fi
+  if [ -z "${ALLOWED_HOSTS:-}" ]; then set_env_var "${env_file}" "ALLOWED_HOSTS" "${domain},localhost,127.0.0.1"; changed=1; fi
+  if [ -z "${DEBUG:-}" ]; then set_env_var "${env_file}" "DEBUG" "False"; changed=1; fi
+  if [ -z "${GATEWAY_PORT:-}" ]; then set_env_var "${env_file}" "GATEWAY_PORT" "8090"; changed=1; fi
+  if [ -z "${GATEWAY_BIND:-}" ]; then set_env_var "${env_file}" "GATEWAY_BIND" "127.0.0.1"; changed=1; fi
+  if [ -z "${WEBPUSH_VAPID_CLAIMS_EMAIL:-}" ]; then
+    local claims_email="${SUPERUSER_EMAIL:-admin@nitsri.ac.in}"
+    set_env_var "${env_file}" "WEBPUSH_VAPID_CLAIMS_EMAIL" "mailto:${claims_email}"
     changed=1
   fi
 
-  chmod 600 "${env_file}" 2>/dev/null || true
+  chmod 600 "${env_file}"
 
   if [ "${changed}" -eq 1 ]; then
     set -a
     # shellcheck disable=SC1091
     . "${env_file}"
     set +a
-    success "Updated ${env_file} with generated keys and Sukoon defaults."
+    success "Saved Sukoon secrets and configuration to ${env_file}."
+  fi
+}
+
+ensure_vapid_keys() {
+  local env_file="${REPO_DIR}/.env"
+  if [ -n "${WEBPUSH_VAPID_PUBLIC_KEY:-}" ] && [ -n "${WEBPUSH_VAPID_PRIVATE_KEY:-}" ]; then
+    return 0
+  fi
+
+  # Requires the api image to already be built
+  if ! "${DOCKER_CMD[@]}" image inspect "docker.io/iabsis/hcw6-backend:${TAG:-latest}" >/dev/null 2>&1; then
+    warn "Backend image not built yet; skipping automatic VAPID key generation."
+    return 0
+  fi
+
+  header "Generating Web Push VAPID keypair"
+  local vapid_out pub priv
+  vapid_out="$("${DC[@]}" run --rm --no-deps -T --entrypoint python api -c "
+import base64
+from py_vapid import Vapid
+from cryptography.hazmat.primitives import serialization
+v = Vapid()
+v.generate_keys()
+priv = base64.urlsafe_b64encode(v.private_key.private_numbers().private_value.to_bytes(32, 'big')).rstrip(b'=').decode()
+pub = base64.urlsafe_b64encode(v.public_key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)).rstrip(b'=').decode()
+print(pub)
+print(priv)
+" < /dev/null)"
+
+  pub="$(printf "%s\n" "${vapid_out}" | sed -n '1p' | tr -d '\r')"
+  priv="$(printf "%s\n" "${vapid_out}" | sed -n '2p' | tr -d '\r')"
+
+  if [ -n "${pub}" ] && [ -n "${priv}" ]; then
+    set_env_var "${env_file}" "WEBPUSH_VAPID_PUBLIC_KEY" "${pub}"
+    set_env_var "${env_file}" "WEBPUSH_VAPID_PRIVATE_KEY" "${priv}"
+    set -a
+    # shellcheck disable=SC1091
+    . "${env_file}"
+    set +a
+    success "Generated EC P-256 Web Push VAPID keys in ${env_file}."
+  else
+    warn "Could not generate VAPID keys automatically."
   fi
 }
 
 preflight() {
-  header "Checking server environment"
+  header "Checking Ubuntu VM environment"
   cd "${REPO_DIR}"
+  init_privilege
+  detect_fresh_db
+  ensure_ubuntu_prereqs
+  detect_docker
 
-  if ! command -v git >/dev/null 2>&1; then
-    error "Git is not installed."
+  if [ "${SKIP_PULL}" != "yes" ] && ! command -v git >/dev/null 2>&1; then
+    error "Git is required for pulling deployment source. Install git or pass --skip-pull."
+    exit 1
+  fi
+  if ! command -v curl >/dev/null 2>&1; then
+    error "curl is required for health checks."
     exit 1
   fi
 
-  detect_docker
-
-  # Detect current repo & branch defaults
   local current_remote current_branch
-  current_remote="$(git remote get-url origin 2>/dev/null || echo "${DEFAULT_REMOTE_URL}")"
-  current_branch="$(git symbolic-ref --short HEAD 2>/dev/null || echo "${DEFAULT_BRANCH}")"
+  current_remote="$(run_git remote get-url origin 2>/dev/null || echo "${DEFAULT_REMOTE_URL}")"
+  current_branch="$(run_git symbolic-ref --short HEAD 2>/dev/null || echo "${DEFAULT_BRANCH}")"
 
   DEFAULT_REMOTE_URL="${current_remote}"
   DEFAULT_BRANCH="${current_branch}"
 
   ensure_env_config
+  "${DC[@]}" config --quiet
 
-  # Uploads volume ownership check (containers run as uid 1000)
   mkdir -p "${REPO_DIR}/data/uploads" "${REPO_DIR}/data/backups"
   if [ "$(stat -c '%u' "${REPO_DIR}/data/uploads" 2>/dev/null || echo 1000)" != "1000" ]; then
     info "Setting uploads directory ownership for container user (uid 1000)..."
-    ${SUDO_CMD} chown -R 1000:1000 "${REPO_DIR}/data/uploads"
+    run_root chown -R 1000:1000 "${REPO_DIR}/data/uploads"
   fi
 
-  # Free disk check (warn below 4 GB free on /)
   local avail_kb avail_gb
   avail_kb="$(df -Pk "${REPO_DIR}" | awk 'NR==2 {print $4}')"
   avail_gb="$(( avail_kb / 1024 / 1024 ))"
   info "Repository folder : ${REPO_DIR}"
+  info "Database state    : $([ "${IS_FRESH_DB}" = "yes" ] && echo "Fresh / empty (will bootstrap)" || echo "Existing volume")"
   info "Free disk space   : ${avail_gb} GB available"
   if [ "${avail_gb}" -lt 4 ]; then
     warn "Low disk space (${avail_gb} GB free). Docker builds may fail if disk fills up."
@@ -396,7 +770,6 @@ db_is_running() {
 }
 
 prompt_options() {
-  # Interactive mode when not -y and stdin is a terminal
   if [ "${AUTO_YES}" != "yes" ] && [ -t 0 ]; then
     header "Deployment Settings (press Enter to keep defaults)"
 
@@ -441,7 +814,7 @@ prompt_options() {
     fi
 
     if [ -z "${DO_MIGRATE}" ]; then
-      if [ "${SCOPE}" = "all" ] || [ "${SCOPE}" = "backend" ]; then
+      if [ "${SCOPE}" = "all" ] || [ "${SCOPE}" = "backend" ] || [ "${IS_FRESH_DB}" = "yes" ]; then
         DO_MIGRATE="$(ask_yes_no "Run database schema migrations after building?" "yes")"
       else
         DO_MIGRATE="$(ask_yes_no "Run database schema migrations?" "no")"
@@ -449,7 +822,19 @@ prompt_options() {
     fi
 
     if [ -z "${DO_BOOTSTRAP}" ]; then
-      DO_BOOTSTRAP="$(ask_yes_no "Run first-time tenant setup? (ONLY for brand new empty DB)" "no")"
+      DO_BOOTSTRAP="$(ask_yes_no "Run first-time tenant provisioning?" "${IS_FRESH_DB}")"
+    fi
+
+    if [ -z "${DO_HOST_NGINX}" ] && [ "${DO_SETUP_VM}" != "no" ] && is_ubuntu_or_debian; then
+      DO_HOST_NGINX="$(ask_yes_no "Configure host Nginx reverse proxy (/etc/nginx/sites-available/sukoon)?" "yes")"
+    fi
+
+    if [ -z "${DO_TLS}" ] && [ "${DO_HOST_NGINX:-no}" = "yes" ] && ! is_ipv4_or_local "${TENANT_PRIMARY_DOMAIN:-localhost}"; then
+      DO_TLS="$(ask_yes_no "Provision/check HTTPS TLS certificate with Certbot?" "yes")"
+    fi
+
+    if [ -z "${DO_FIREWALL}" ] && [ "${DO_SETUP_VM}" != "no" ] && is_ubuntu_or_debian; then
+      DO_FIREWALL="$(ask_yes_no "Configure UFW firewall rules (SSH, HTTP/HTTPS, LiveKit WebRTC ports)?" "yes")"
     fi
 
     if [ -z "${NO_CACHE}" ] && [ "${SCOPE}" != "config" ]; then
@@ -461,7 +846,6 @@ prompt_options() {
     fi
   fi
 
-  # Fill any remaining unset flags with safe defaults
   REPO_INPUT="${REPO_INPUT:-${DEFAULT_REMOTE_URL}}"
   BRANCH="${BRANCH:-${DEFAULT_BRANCH}}"
   SCOPE="${SCOPE:-all}"
@@ -469,9 +853,30 @@ prompt_options() {
     if db_is_running; then DO_BACKUP="yes"; else DO_BACKUP="no"; fi
   fi
   if [ -z "${DO_MIGRATE}" ]; then
-    if [ "${SCOPE}" = "all" ] || [ "${SCOPE}" = "backend" ]; then DO_MIGRATE="yes"; else DO_MIGRATE="no"; fi
+    if [ "${SCOPE}" = "all" ] || [ "${SCOPE}" = "backend" ] || [ "${IS_FRESH_DB}" = "yes" ]; then
+      DO_MIGRATE="yes"
+    else
+      DO_MIGRATE="no"
+    fi
   fi
-  DO_BOOTSTRAP="${DO_BOOTSTRAP:-no}"
+  DO_BOOTSTRAP="${DO_BOOTSTRAP:-${IS_FRESH_DB}}"
+  if [ -z "${DO_HOST_NGINX}" ]; then
+    if [ "${DO_SETUP_VM}" = "no" ]; then DO_HOST_NGINX="no"; else DO_HOST_NGINX="yes"; fi
+  fi
+  if [ -z "${DO_TLS}" ]; then
+    if [ "${DO_HOST_NGINX}" = "yes" ] && ! is_ipv4_or_local "${TENANT_PRIMARY_DOMAIN:-localhost}"; then
+      DO_TLS="yes"
+    else
+      DO_TLS="no"
+    fi
+  fi
+  if [ -z "${DO_FIREWALL}" ]; then
+    if [ "${DO_SETUP_VM}" = "yes" ] || [ "${IS_FRESH_DB}" = "yes" ]; then
+      DO_FIREWALL="yes"
+    else
+      DO_FIREWALL="no"
+    fi
+  fi
   NO_CACHE="${NO_CACHE:-no}"
   if [ -z "${DO_PRUNE}" ]; then
     if [ "${SCOPE}" = "config" ]; then DO_PRUNE="no"; else DO_PRUNE="yes"; fi
@@ -495,10 +900,15 @@ confirm_plan() {
     echo "  Repository     : ${REPO_INPUT}"
     echo "  Branch         : ${BRANCH}"
   fi
+  echo "  Domain / Host  : ${TENANT_PRIMARY_DOMAIN}"
+  echo "  LiveKit URL    : ${LIVEKIT_URL}"
   echo "  Update scope   : $(scope_description)"
   echo "  Pre-DB backup  : ${DO_BACKUP}"
   echo "  Run migrations : ${DO_MIGRATE}"
   echo "  First-time init: ${DO_BOOTSTRAP}"
+  echo "  Host Nginx     : ${DO_HOST_NGINX}"
+  echo "  HTTPS Certbot  : ${DO_TLS}"
+  echo "  UFW firewall   : ${DO_FIREWALL}"
   echo "  Clean no-cache : ${NO_CACHE}"
   echo "  Prune old imgs : ${DO_PRUNE}"
   echo ""
@@ -542,7 +952,7 @@ pull_code() {
 
   header "Pulling latest code"
   local dirty
-  dirty="$(git status --porcelain --untracked-files=no)"
+  dirty="$(run_git status --porcelain --untracked-files=no)"
   if [ -n "${dirty}" ]; then
     error "Tracked files have local uncommitted modifications on this VM:"
     printf "%s\n" "${dirty}"
@@ -551,28 +961,28 @@ pull_code() {
   fi
 
   local before_sha after_sha
-  before_sha="$(git rev-parse --short HEAD)"
+  before_sha="$(run_git rev-parse --short HEAD)"
 
   info "Fetching '${BRANCH}' from '${REPO_INPUT}'..."
-  git fetch "${REPO_INPUT}" "${BRANCH}"
+  run_git fetch "${REPO_INPUT}" "${BRANCH}"
 
   local current_branch
-  current_branch="$(git symbolic-ref --short HEAD 2>/dev/null || echo "")"
+  current_branch="$(run_git symbolic-ref --short HEAD 2>/dev/null || echo "")"
   if [ "${current_branch}" != "${BRANCH}" ]; then
-    if git show-ref --verify --quiet "refs/heads/${BRANCH}"; then
-      git checkout "${BRANCH}"
+    if run_git show-ref --verify --quiet "refs/heads/${BRANCH}"; then
+      run_git checkout "${BRANCH}"
     else
-      git checkout -b "${BRANCH}" FETCH_HEAD
+      run_git checkout -b "${BRANCH}" FETCH_HEAD
     fi
   fi
 
-  if ! git merge --ff-only FETCH_HEAD; then
+  if ! run_git merge --ff-only FETCH_HEAD; then
     if [ "${AUTO_YES}" != "yes" ] && [ -t 0 ]; then
       warn "Local branch '${BRANCH}' diverged from '${REPO_INPUT}/${BRANCH}'."
       local do_reset
       do_reset="$(ask_yes_no "Reset local branch cleanly to remote FETCH_HEAD?" "yes")"
       if [ "${do_reset}" = "yes" ]; then
-        git reset --hard FETCH_HEAD
+        run_git reset --hard FETCH_HEAD
       else
         error "Aborted due to diverged git history."
         exit 1
@@ -582,13 +992,13 @@ pull_code() {
       exit 1
     fi
   fi
-  after_sha="$(git rev-parse --short HEAD)"
+  after_sha="$(run_git rev-parse --short HEAD)"
 
   if [ "${before_sha}" = "${after_sha}" ]; then
     success "Already up to date at commit ${after_sha}."
   else
     success "Updated from ${before_sha} to ${after_sha}:"
-    git log --oneline "${before_sha}..${after_sha}"
+    run_git log --oneline "${before_sha}..${after_sha}"
   fi
 }
 
@@ -601,8 +1011,6 @@ build_services() {
   local build_flags=()
   [ "${NO_CACHE}" = "yes" ] && build_flags+=(--no-cache)
 
-  # Build backend (api + admin share the same builder stage), then each SPA one at
-  # a time so a smaller VM does not run two heavy Node/Angular builds in parallel.
   case "${SCOPE}" in
     all)
       header "Building Backend & Admin images (api, admin)"
@@ -629,23 +1037,8 @@ build_services() {
 
 ensure_infra() {
   header "Ensuring database and Redis are healthy"
-  "${DC[@]}" up -d db redis
-
-  local tries=0
-  while [ "${tries}" -lt 30 ]; do
-    local db_ok redis_ok
-    db_ok="$("${DOCKER_CMD[@]}" inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}running{{end}}' "$("${DC[@]}" ps -q db)" 2>/dev/null || echo "starting")"
-    redis_ok="$("${DOCKER_CMD[@]}" inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}running{{end}}' "$("${DC[@]}" ps -q redis)" 2>/dev/null || echo "starting")"
-    if [ "${db_ok}" = "healthy" ] && [ "${redis_ok}" = "healthy" ]; then
-      success "Database and Redis are healthy."
-      return 0
-    fi
-    tries=$((tries + 1))
-    sleep 2
-  done
-
-  error "Timed out waiting for PostgreSQL / Redis to become healthy."
-  exit 1
+  "${DC[@]}" up -d --wait --wait-timeout 120 db redis
+  success "Database and Redis are healthy."
 }
 
 run_migrations() {
@@ -657,113 +1050,258 @@ run_migrations() {
 
   if [ "${DO_MIGRATE}" = "yes" ]; then
     header "Applying database migrations"
-    "${DC[@]}" run --rm --no-deps migrate < /dev/null
+    "${DC[@]}" run --rm --no-deps -T migrate < /dev/null
     success "Database migrations finished."
   fi
 
   if [ "${DO_BOOTSTRAP}" = "yes" ]; then
+    if [ "${DO_MIGRATE}" != "yes" ]; then
+      error "Tenant provisioning requires migrations. Use --migrate with --bootstrap."
+      exit 1
+    fi
     header "Running first-time tenant provisioning"
-    "${DC[@]}" run --rm --no-deps provision < /dev/null
+    "${DC[@]}" run --rm --no-deps -T provision < /dev/null
     success "Tenant bootstrap finished."
   fi
 }
 
 launch_services() {
   header "Launching services"
+  local wait_flags=(-d --no-build --wait --wait-timeout 180)
 
   case "${SCOPE}" in
     all)
-      ensure_infra
-      "${DC[@]}" up -d --no-build --force-recreate \
-        db redis livekit api admin celery scheduler patient practitioner gateway
+      "${DC[@]}" up "${wait_flags[@]}" db redis livekit api admin celery scheduler patient practitioner gateway
       ;;
     backend)
-      ensure_infra
-      "${DC[@]}" up -d --no-build --force-recreate \
-        api celery scheduler admin livekit gateway
+      "${DC[@]}" up "${wait_flags[@]}" api celery scheduler admin livekit gateway
       ;;
     frontend)
-      "${DC[@]}" up -d --no-build --force-recreate \
-        patient practitioner gateway
+      "${DC[@]}" up "${wait_flags[@]}" patient practitioner gateway
       ;;
     config)
-      "${DC[@]}" up -d --no-build --force-recreate --no-deps gateway
+      "${DC[@]}" up "${wait_flags[@]}" --no-deps --force-recreate gateway
       ;;
   esac
-
-  success "Containers started."
-}
-
-wait_for_api() {
-  local api_id=""
-  local tries=0
-
-  api_id="$("${DC[@]}" ps -q api 2>/dev/null || true)"
-  if [ -n "${api_id}" ]; then
-    info "Waiting for API container to pass health check..."
-    while [ "${tries}" -lt 45 ]; do
-      local status
-      status="$("${DOCKER_CMD[@]}" inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "${api_id}" 2>/dev/null || echo "starting")"
-      if [ "${status}" = "healthy" ]; then
-        return 0
-      fi
-      tries=$((tries + 1))
-      sleep 2
-    done
-    warn "API container did not report healthy within timeout."
-  fi
+  success "Services are ready."
 }
 
 sync_runtime() {
-  if [ "${SCOPE}" != "all" ] && [ "${SCOPE}" != "backend" ]; then
+  if [ "${SCOPE}" != "all" ] && [ "${SCOPE}" != "backend" ] && [ "${DO_BOOTSTRAP}" != "yes" ]; then
+    return 0
+  fi
+  ensure_infra
+  "${DC[@]}" up -d --wait --wait-timeout 120 livekit
+  header "Syncing LiveKit, URLs and Sukoon counselling data"
+  "${DC[@]}" run --rm --no-deps -T sync < /dev/null
+}
+
+configure_host_nginx() {
+  if [ "${DO_HOST_NGINX}" != "yes" ] || ! command -v nginx >/dev/null 2>&1; then
     return 0
   fi
 
-  wait_for_api
-  header "Syncing LiveKit, URLs, and Sukoon data in database"
-  "${DC[@]}" exec -T api python manage.py sync_sukoon < /dev/null
-  success "Runtime sync completed."
+  header "Configuring host Nginx reverse proxy"
+  local domain="${TENANT_PRIMARY_DOMAIN}"
+  local gw_port="${GATEWAY_PORT:-8090}"
+  local lk_port="${LIVEKIT_PORT:-7880}"
+  local lk_host=""
+  lk_host="$(printf "%s" "${LIVEKIT_URL:-}" | sed -E 's|^https?://||; s|[:/].*$||')"
+
+  local avail_file="/etc/nginx/sites-available/sukoon"
+  local enabled_link="/etc/nginx/sites-enabled/sukoon"
+
+  # Preserve existing Certbot-managed SSL config on repeat deploys unless --reconfigure
+  if [ -f "${avail_file}" ] && grep -q "managed by Certbot" "${avail_file}" && [ "${RECONFIGURE}" != "yes" ]; then
+    info "Keeping existing Certbot-managed ${avail_file}."
+  else
+    local tmp_conf
+    tmp_conf="$(mktemp)"
+    cat > "${tmp_conf}" <<EOF
+map \$http_upgrade \$sukoon_host_connection {
+    default upgrade;
+    '' close;
+}
+
+limit_req_zone \$binary_remote_addr zone=sukoon_auth:10m rate=10r/m;
+
+server {
+    listen 80;
+    server_name ${domain};
+
+    client_max_body_size 50M;
+
+    location ~* (^/\.|\.(env|git|hg|svn|sql|bak|swp|php)\$|wp-config|phpinfo) {
+        access_log off;
+        return 444;
+    }
+
+    location ~* ^/(api/auth/|en/admin/login) {
+        limit_req zone=sukoon_auth burst=20 nodelay;
+        proxy_pass http://127.0.0.1:${gw_port};
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:${gw_port};
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_read_timeout 3600s;
+        proxy_set_header Connection \$sukoon_host_connection;
+    }
+}
+EOF
+
+    if [ -n "${lk_host}" ] && [ "${lk_host}" != "${domain}" ] && ! is_ipv4_or_local "${lk_host}"; then
+      cat >> "${tmp_conf}" <<EOF
+
+server {
+    listen 80;
+    server_name ${lk_host};
+
+    location / {
+        proxy_pass http://127.0.0.1:${lk_port};
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_read_timeout 3600s;
+        proxy_set_header Connection \$sukoon_host_connection;
+    }
+}
+EOF
+    fi
+
+    run_root install -m 0644 "${tmp_conf}" "${avail_file}"
+    rm -f "${tmp_conf}"
+  fi
+
+  run_root ln -sf "${avail_file}" "${enabled_link}"
+  if [ -e /etc/nginx/sites-enabled/default ]; then
+    run_root rm -f /etc/nginx/sites-enabled/default
+  fi
+
+  run_root nginx -t
+  if command -v systemctl >/dev/null 2>&1; then
+    run_root systemctl enable --now nginx >/dev/null 2>&1 || run_root systemctl start nginx
+    run_root systemctl reload nginx
+  else
+    run_root nginx -s reload
+  fi
+  success "Host Nginx configured and reloaded."
+}
+
+configure_tls() {
+  if [ "${DO_TLS}" != "yes" ] || [ "${DO_HOST_NGINX}" != "yes" ]; then
+    return 0
+  fi
+  if ! command -v certbot >/dev/null 2>&1; then
+    warn "certbot is not installed; skipping TLS setup."
+    return 0
+  fi
+
+  local domain="${TENANT_PRIMARY_DOMAIN}"
+  if is_ipv4_or_local "${domain}"; then
+    info "Skipping Certbot TLS (IP/localhost host)."
+    return 0
+  fi
+
+  local lk_host=""
+  lk_host="$(printf "%s" "${LIVEKIT_URL:-}" | sed -E 's|^https?://||; s|[:/].*$||')"
+  local cert_args=(-d "${domain}")
+  if [ -n "${lk_host}" ] && [ "${lk_host}" != "${domain}" ] && ! is_ipv4_or_local "${lk_host}"; then
+    cert_args+=(-d "${lk_host}")
+  fi
+
+  if [ -f "/etc/letsencrypt/live/${domain}/fullchain.pem" ]; then
+    info "TLS certificate already exists for ${domain}."
+    return 0
+  fi
+
+  header "Provisioning HTTPS TLS certificate with Certbot"
+  local email="${SUPERUSER_EMAIL:-admin@${domain}}"
+  if run_root certbot --nginx --non-interactive --agree-tos --email "${email}" --redirect "${cert_args[@]}"; then
+    success "HTTPS TLS certificate installed for ${domain}."
+  else
+    warn "Certbot could not issue a certificate yet (DNS may not point to this VM)."
+    warn "HTTP is still active. Once DNS A-records point here, run:"
+    warn "  sudo certbot --nginx --agree-tos -m ${email} --redirect ${cert_args[*]}"
+  fi
+}
+
+configure_firewall() {
+  if [ "${DO_FIREWALL}" != "yes" ] || ! command -v ufw >/dev/null 2>&1; then
+    return 0
+  fi
+
+  header "Configuring UFW firewall rules"
+  # Always allow SSH first before enabling UFW
+  run_root ufw allow 22/tcp >/dev/null
+  run_root ufw allow 80/tcp >/dev/null
+  run_root ufw allow 443/tcp >/dev/null
+  run_root ufw allow 7881/tcp >/dev/null
+  run_root ufw allow 7882/udp >/dev/null
+  run_root ufw allow 3478/udp >/dev/null
+  run_root ufw allow 30000:30100/udp >/dev/null
+
+  if [[ "${LIVEKIT_URL:-}" == http://*:${LIVEKIT_PORT:-7880}* ]]; then
+    run_root ufw allow "${LIVEKIT_PORT:-7880}/tcp" >/dev/null
+  fi
+  if [ "${DO_HOST_NGINX}" != "yes" ]; then
+    run_root ufw allow "${GATEWAY_PORT:-8090}/tcp" >/dev/null
+  fi
+
+  if run_root ufw status | grep -q "Status: inactive"; then
+    run_root ufw --force enable >/dev/null
+  fi
+  success "UFW firewall rules active (SSH, 80, 443, LiveKit RTC/TURN)."
 }
 
 verify_deployment() {
   header "Verifying service health"
-  local port="${GATEWAY_PORT:-8090}"
-
-  wait_for_api
+  local port="${GATEWAY_PORT:-8090}" domain="${TENANT_PRIMARY_DOMAIN}"
+  local path status
   "${DC[@]}" ps
-
-  if command -v curl >/dev/null 2>&1; then
-    echo ""
-    info "Checking local HTTP endpoints on http://127.0.0.1:${port} ..."
-    local paths=("/" "/en/admin/login/" "/student/" "/counsellor/" "/api/health/")
-    local failed=0
-    for p in "${paths[@]}"; do
-      local code
-      code="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}${p}" || echo "000")"
-      if [[ "${code}" =~ ^(200|301|302)$ ]]; then
-        printf "  %s%-20s -> HTTP %s%s\n" "${C_GREEN}" "${p}" "${code}" "${C_RESET}"
-      else
-        printf "  %s%-20s -> HTTP %s%s\n" "${C_RED}" "${p}" "${code}" "${C_RESET}"
-        failed=1
-      fi
-    done
-
-    if [ "${failed}" -eq 1 ]; then
-      warn "One or more HTTP checks did not return 2xx/3xx yet. Check logs with:"
-      echo "  ${DC[*]} logs --tail=50 api gateway"
-    else
-      success "All gateway endpoints responded cleanly."
+  for path in / /en/admin/login/ /student/ /student/anonymous /counsellor/ /api/config/ /api/health/; do
+    if ! status="$(curl -fsS --max-time 10 -o /dev/null -w '%{http_code}' -H "Host: ${domain}" "http://127.0.0.1:${port}${path}")"; then
+      error "Gateway check failed for ${domain}${path}. Check Compose logs for api and gateway."
+      return 1
     fi
+    printf "  %-24s HTTP %s\n" "${path}" "${status}"
+  done
 
-    local lk_port="${LIVEKIT_PORT:-7880}"
-    local lk_code
-    lk_code="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:${lk_port}/" || echo "000")"
-    if [ "${lk_code}" = "200" ]; then
-      printf "  %s%-20s -> HTTP %s%s\n" "${C_GREEN}" "livekit:${lk_port}" "${lk_code}" "${C_RESET}"
+  if ! curl -fsS --max-time 10 -o /dev/null "http://127.0.0.1:${LIVEKIT_PORT:-7880}/"; then
+    error "Local LiveKit signalling health check failed."
+    return 1
+  fi
+
+  if [ "${DO_HOST_NGINX}" = "yes" ] && command -v nginx >/dev/null 2>&1; then
+    if [ -f "/etc/letsencrypt/live/${domain}/fullchain.pem" ]; then
+      if ! status="$(curl -fsSk --max-time 10 -o /dev/null -w '%{http_code}' --resolve "${domain}:443:127.0.0.1" "https://${domain}/api/health/")"; then
+        error "Host Nginx HTTPS proxy check failed for ${domain}."
+        return 1
+      fi
+      printf "  %-24s HTTP %s\n" "host-nginx https" "${status}"
     else
-      printf "  %s%-20s -> HTTP %s%s\n" "${C_YELLOW}" "livekit:${lk_port}" "${lk_code}" "${C_RESET}"
+      if ! status="$(curl -fsS --max-time 10 -o /dev/null -w '%{http_code}' -H "Host: ${domain}" "http://127.0.0.1/api/health/")"; then
+        error "Host Nginx proxy check failed on port 80 for ${domain}."
+        return 1
+      fi
+      printf "  %-24s HTTP %s\n" "host-nginx http" "${status}"
     fi
   fi
+
+  success "Gateway routes, host proxy, and LiveKit signalling responded."
 }
 
 cleanup_images() {
@@ -787,17 +1325,35 @@ main() {
   backup_database
   pull_code
   build_services
+  ensure_vapid_keys
   run_migrations
-  launch_services
   sync_runtime
+  launch_services
+  configure_host_nginx
+  configure_tls
+  configure_firewall
   verify_deployment
   cleanup_images
 
+  local proto="https"
+  if is_ipv4_or_local "${TENANT_PRIMARY_DOMAIN:-}" && [ "${DO_TLS}" != "yes" ]; then
+    proto="http"
+  elif [ "${DO_HOST_NGINX}" = "yes" ] && [ ! -f "/etc/letsencrypt/live/${TENANT_PRIMARY_DOMAIN}/fullchain.pem" ]; then
+    proto="http"
+  fi
+  local port_suffix=""
+  if [ "${DO_HOST_NGINX}" != "yes" ] && [ "${GATEWAY_PORT:-8090}" != "80" ]; then
+    port_suffix=":${GATEWAY_PORT:-8090}"
+  fi
+
   header "Deployment Finished"
-  echo "Site URL    : https://${TENANT_PRIMARY_DOMAIN:-sukoon.campus-nexus.online}"
+  echo "Site URL    : ${proto}://${TENANT_PRIMARY_DOMAIN}${port_suffix}"
+  echo "Env file    : ${REPO_DIR}/.env"
+  if [ -n "${GENERATED_ADMIN_PW}" ]; then
+    echo "Admin login : ${SUPERUSER_EMAIL} / ${GENERATED_ADMIN_PW} (saved in .env)"
+  fi
   echo "View logs   : ${DC[*]} logs -f --tail=50 api gateway"
-  echo "Host Nginx  : If deploy/nginx/host-sukoon.conf changed, run:"
-  echo "              sudo nginx -t && sudo systemctl reload nginx"
+  echo "Backup cmd  : ${REPO_DIR}/deploy/scripts/backup-db.sh"
 }
 
 main "$@"

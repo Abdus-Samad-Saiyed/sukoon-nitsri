@@ -1,4 +1,7 @@
-<div class="consultation-row" (click)="onClick()">
+<div class="consultation-row" role="button" tabindex="0"
+      (keydown.enter)="$event.target === $event.currentTarget && (onClick())"
+      (keydown.space)="$event.target === $event.currentTarget && $event.preventDefault(); $event.target === $event.currentTarget && (onClick())"
+      (click)="onClick()">
   <div class="row-header">
     <div class="title-block">
       <app-typography [variant]="TypographyTypeEnum['body-l-semibold']" color="var(--slate-800)">

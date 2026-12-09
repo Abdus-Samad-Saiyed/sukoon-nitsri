@@ -72,6 +72,7 @@ from .paginations import ConsultationPagination
 from .utils import (
     broadcast_request_claimed,
     consultation_access_q,
+    campus_booking_reasons,
     get_booking_lead_minutes,
     is_anonymous_consultation,
     notify_waiting_queue_on_free,
@@ -967,7 +968,7 @@ class AppointmentViewSet(FhirViewSetMixin, viewsets.ModelViewSet):
         # Permission check: only doctors in Queue
         if not self._is_doctor(request.user, consultation, appointment):
             return Response(
-                {"error": _("Only doctors can start recording")},
+                {"error": _("Only counsellors can start recording")},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -1029,7 +1030,7 @@ class AppointmentViewSet(FhirViewSetMixin, viewsets.ModelViewSet):
         # Permission check
         if not self._is_doctor(request.user, consultation, appointment):
             return Response(
-                {"error": _("Only doctors can stop recording")},
+                {"error": _("Only counsellors can stop recording")},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -1085,7 +1086,7 @@ class AppointmentViewSet(FhirViewSetMixin, viewsets.ModelViewSet):
 
         if not self._can_moderate_call(request.user, appointment):
             return Response(
-                {"error": _("Only practitioners can mute participants")},
+                {"error": _("Only counsellors can mute participants")},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -1554,18 +1555,13 @@ def is_anonymous_booking_request(request):
     return request.query_params.get("anonymous") == "1" and config.anonymous_booking_enabled
 
 
-def anonymous_booking_reasons(queryset):
-    return queryset.filter(
-        Q(name__iexact="Call session") | Q(name__iexact="Chat session"),
-        is_active=True,
-        assignment_method="appointment",
-        skip_doctor_selection=False,
-    )
-
-
 class ReasonSlotsView(APIView):
     def get_permissions(self):
-        if is_anonymous_booking_request(self.request) or config.public_organisations:
+        if self.request.query_params.get("anonymous") == "1":
+            if config.anonymous_booking_enabled:
+                return [AllowAny()]
+            return [IsAuthenticated()]
+        if config.public_organisations:
             return [AllowAny()]
         return [IsAuthenticated()]
 
@@ -1580,14 +1576,14 @@ class ReasonSlotsView(APIView):
             ),
             OpenApiParameter(
                 name="user_id",
-                description="Filter slots for a specific practitioner",
+                description="Filter slots for a specific counsellor",
                 required=False,
                 type=OpenApiTypes.INT,
                 location=OpenApiParameter.QUERY,
             ),
             OpenApiParameter(
                 name="organisation_id",
-                description="Filter slots for practitioners from a specific organisation",
+                description="Filter slots for counsellors from a specific organisation",
                 required=False,
                 type=OpenApiTypes.INT,
                 location=OpenApiParameter.QUERY,
@@ -1614,7 +1610,7 @@ class ReasonSlotsView(APIView):
         examples=[
             OpenApiExample(
                 "Available slots",
-                description="Returns available time slots for practitioners",
+                description="Returns available time slots for counsellors",
                 value=[
                     {
                         "date": "2025-01-16",
@@ -1622,22 +1618,21 @@ class ReasonSlotsView(APIView):
                         "end_time": "09:30:00",
                         "duration": 30,
                         "user_id": 5,
-                        "user_email": "doctor@example.com",
-                        "user_first_name": "Dr. John",
-                        "user_last_name": "Smith",
+                        "user_first_name": "Ananya",
+                        "user_last_name": "Sharma",
                     }
                 ],
                 response_only=True,
             ),
         ],
-        description="Get available time slots for practitioners based on a reason. Returns slots for the next 7 days from the specified date.",
+        description="Get available time slots for counsellors based on a session type. Returns slots for the next 7 days from the specified date.",
     )
     def get(self, request, id):
         """Get available slots for practitioners based on reason."""
         anonymous_booking = is_anonymous_booking_request(request)
         reasons = Reason.objects.filter(is_active=True)
-        if anonymous_booking:
-            reasons = anonymous_booking_reasons(reasons)
+        if anonymous_booking or (config.campus_booking_only and not getattr(request.user, "is_practitioner", False)):
+            reasons = campus_booking_reasons(reasons)
         try:
             reason = reasons.get(id=id)
         except Reason.DoesNotExist:
@@ -2169,7 +2164,11 @@ class ReasonViewSet(viewsets.ReadOnlyModelViewSet):
     filter_backends = [DjangoFilterBackend]
 
     def get_permissions(self):
-        if is_anonymous_booking_request(self.request) or config.public_organisations:
+        if self.request.query_params.get("anonymous") == "1":
+            if config.anonymous_booking_enabled:
+                return [AllowAny()]
+            return [IsAuthenticated()]
+        if config.public_organisations:
             return [AllowAny()]
         return [IsAuthenticated()]
 
@@ -2232,7 +2231,9 @@ class ReasonViewSet(viewsets.ReadOnlyModelViewSet):
             "user_assignee__main_organisation"
         ).prefetch_related("custom_fields")
         if is_anonymous_booking_request(self.request):
-            return anonymous_booking_reasons(qs)
+            return campus_booking_reasons(qs)
+        if config.campus_booking_only and not getattr(self.request.user, "is_practitioner", False):
+            qs = campus_booking_reasons(qs)
 
         user_assignee = self.request.query_params.get("user_assignee")
         if user_assignee:

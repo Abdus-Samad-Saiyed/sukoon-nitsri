@@ -7,7 +7,6 @@ import {
   EventEmitter,
   ElementRef,
   ViewChild,
-  AfterViewInit,
   OnChanges,
   SimpleChanges,
   ChangeDetectionStrategy,
@@ -85,7 +84,7 @@ export type LeaveReason = 'user' | 'server' | 'lobby';
   styleUrls: ['./video-consultation.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewInit, OnChanges {
+export class VideoConsultationComponent implements OnInit, OnDestroy, OnChanges {
   @Input() appointmentId?: number;
   @Input() consultationId?: number;
   @Input() videoCallConfig?: VideoCallConfig;
@@ -236,9 +235,6 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
     this.cdr.markForCheck();
   }
 
-  ngAfterViewInit(): void {
-  }
-
   ngOnDestroy(): void {
     console.log('[VideoConsultation] ngOnDestroy called - cleaning up and disconnecting');
     this.destroy$.next();
@@ -296,14 +292,14 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
         this.isMicrophoneEnabled = enabled;
         this.cdr.markForCheck();
         // Mic muted or unmuted while CC is on.
-        this.syncLocalTranscription().catch(() => {});
+        this.syncLocalTranscription().catch(() => undefined);
       });
 
     this.videoCallService.localAudioTrack$
       .pipe(takeUntil(this.destroy$))
       .subscribe(track => {
         this.localAudioTrack = track;
-        this.syncLocalTranscription().catch(() => {});
+        this.syncLocalTranscription().catch(() => undefined);
       });
 
     this.videoCallService.audioPlaybackBlocked$
@@ -460,7 +456,7 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
       } catch {
         // Microphone not available, continue without it
       }
-    } catch (error: any) {
+    } catch (error) {
       this.errorMessage = getErrorMessage(error)
       this.toasterService.show('error', this.t.instant('videoConsultation.connectionError'), this.errorMessage);
     } finally {
@@ -558,7 +554,7 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
       this.activeMicId = settings.microphoneDeviceId || '';
       await this.loadDevices();
       this.cdr.markForCheck();
-    } catch (error: any) {
+    } catch (error) {
       this.errorMessage = getErrorMessage(error);
       this.toasterService.show('error', this.t.instant('videoConsultation.connectionError'), this.errorMessage);
       this.phase.set('lobby');
@@ -571,7 +567,7 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
   async toggleCamera(): Promise<void> {
     try {
       await this.videoCallService.toggleCamera();
-    } catch (error) {
+    } catch {
       this.toasterService.show('error', this.t.instant('videoConsultation.cameraError'), this.t.instant('videoConsultation.failedToggleCamera'));
     }
   }
@@ -579,7 +575,7 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
   async toggleMicrophone(): Promise<void> {
     try {
       await this.videoCallService.toggleMicrophone();
-    } catch (error) {
+    } catch {
       this.toasterService.show('error', this.t.instant('videoConsultation.microphoneError'), this.t.instant('videoConsultation.failedToggleMicrophone'));
     }
   }
@@ -647,8 +643,8 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
       this.showMicMenu = false;
       this.cdr.markForCheck();
       // The call captures another device now: move the captions onto it.
-      this.syncLocalTranscription().catch(() => {});
-    } catch (error) {
+      this.syncLocalTranscription().catch(() => undefined);
+    } catch {
       this.toasterService.show('error', this.t.instant('videoConsultation.microphoneError'), this.t.instant('videoConsultation.failedToggleMicrophone'));
     }
   }
@@ -659,7 +655,7 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
       this.activeCameraId = deviceId;
       this.showCameraMenu = false;
       this.cdr.markForCheck();
-    } catch (error) {
+    } catch {
       this.toasterService.show('error', this.t.instant('videoConsultation.cameraError'), this.t.instant('videoConsultation.failedToggleCamera'));
     }
   }
@@ -667,7 +663,7 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
   async toggleScreenShare(): Promise<void> {
     try {
       await this.videoCallService.toggleScreenShare();
-    } catch (error) {
+    } catch {
       this.toasterService.show('error', this.t.instant('videoConsultation.screenShareError'), this.t.instant('videoConsultation.failedToggleScreenShare'));
     }
   }
@@ -696,7 +692,7 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
       await this.consultationService.startRecording(this.appointmentId).toPromise();
       this.isRecording = true;
       this.toasterService.show('success', this.t.instant('videoConsultation.recordingStarted'), this.t.instant('videoConsultation.recordingStartedMessage'));
-    } catch (error) {
+    } catch {
       this.toasterService.show('error', this.t.instant('videoConsultation.recordingError'), this.t.instant('videoConsultation.failedStartRecording'));
     } finally {
       this.isRecordingLoading = false;
@@ -716,7 +712,7 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
       await this.consultationService.stopRecording(this.appointmentId).toPromise();
       this.isRecording = false;
       this.toasterService.show('success', this.t.instant('videoConsultation.recordingStopped'), this.t.instant('videoConsultation.recordingStoppedMessage'));
-    } catch (error) {
+    } catch {
       this.toasterService.show('error', this.t.instant('videoConsultation.recordingError'), this.t.instant('videoConsultation.failedStopRecording'));
     } finally {
       this.isRecordingLoading = false;
@@ -745,7 +741,7 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, AfterViewI
         this.cdr.markForCheck();
         try {
           await this.syncLocalTranscription();
-        } catch (error) {
+        } catch {
           this.toasterService.show('error', this.t.instant('videoConsultation.captionsError'), this.t.instant('videoConsultation.failedStartCaptions'));
         } finally {
           this.isCaptionsLoading = false;

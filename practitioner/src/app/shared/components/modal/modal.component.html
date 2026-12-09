@@ -1,5 +1,7 @@
 @if (isOpen()) {
-  <div #backdropRef class="modal-backdrop" (click)="onBackdropClick($event)">
+  <!-- The backdrop is a pointer-only shortcut. The dialog provides its own close control. -->
+<!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+<div #backdropRef class="modal-backdrop" (click)="onBackdropClick($event)">
     <div class="modal" [class]="'modal-' + size()">
       @if (title() || showCloseButton()) {
         <div class="modal-header">

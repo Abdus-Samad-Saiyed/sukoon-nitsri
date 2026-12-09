@@ -1,4 +1,6 @@
 <label class="checkbox-wrapper">
+  <input type="checkbox" class="checkbox-input" [name]="name()" [checked]="checked"
+    [disabled]="isDisabled" (change)="toggle()" (blur)="onTouched()" />
   <span class="checkbox-box">
     @if (checked) {
       <app-svg src="svg/check.svg" [svgStyle]="{'width.px': 14, 'height.px': 14}"></app-svg>

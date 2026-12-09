@@ -94,8 +94,12 @@ export class Header implements OnInit, OnDestroy {
 
   protected readonly NotificationStatus = NotificationStatus;
 
-  @HostListener('document:click')
-  onClickOutside(): void {
+  @HostListener('document:click', ['$event'])
+  onClickOutside(event: MouseEvent): void {
+    if (event.target instanceof Element &&
+        event.target.closest('.notification-dropdown, .profile-dropdown, .onboarding-hint, .onboarding-tip')) {
+      return;
+    }
     this.showProfileMenu.set(false);
     this.showNotifications.set(false);
   }

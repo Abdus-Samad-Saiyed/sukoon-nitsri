@@ -17,11 +17,11 @@
             </p>
 
             <div class="form-group">
-              <label class="form-label">
+              <label class="form-label" for="encryption-passphrase">
                 {{ 'activateEncryption.passphrase' | translate }}
                 <span class="required">*</span>
               </label>
-              <input
+              <input id="encryption-passphrase"
                 type="password"
                 class="form-input"
                 formControlName="passphrase"

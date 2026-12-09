@@ -225,12 +225,12 @@
     "fields": {
       "speciality": null,
       "name": "Chat session",
-      "queue_assignee": 1,
+      "queue_assignee": null,
       "user_assignee": null,
       "duration": 30,
       "is_active": true,
-      "skip_doctor_selection": true,
-      "assignment_method": "queue",
+      "skip_doctor_selection": false,
+      "assignment_method": "appointment",
       "created_at": "2026-01-01T00:00:00Z"
     }
   },

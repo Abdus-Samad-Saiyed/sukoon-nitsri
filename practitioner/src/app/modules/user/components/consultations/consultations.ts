@@ -22,7 +22,6 @@ import { UserAvatar } from '../../../../shared/components/user-avatar/user-avata
 import { LocalDatePipe } from '../../../../shared/pipes/local-date.pipe';
 import { TypographyTypeEnum } from '../../../../shared/constants/typography';
 import { Svg } from '../../../../shared/ui-components/svg/svg';
-import { Button } from '../../../../shared/ui-components/button/button';
 import {
   ButtonSizeEnum,
   ButtonStyleEnum,

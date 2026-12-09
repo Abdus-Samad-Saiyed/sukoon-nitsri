@@ -53,3 +53,16 @@
 .checkbox-label {
   line-height: 1.4;
 }
+
+.checkbox-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.checkbox-input:focus-visible + .checkbox-box {
+  outline: 2px solid var(--primary-500);
+  outline-offset: 2px;
+}

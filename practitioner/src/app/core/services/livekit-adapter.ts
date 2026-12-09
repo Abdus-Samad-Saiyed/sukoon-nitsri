@@ -1,4 +1,4 @@
-import { Observable, Subscription, map } from 'rxjs';
+import { Observable, map } from 'rxjs';
 
 import { LiveKitService, ParticipantInfo as LiveKitParticipantInfo } from './livekit.service';
 import {

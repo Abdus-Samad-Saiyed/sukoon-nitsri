@@ -26,7 +26,7 @@ import {
   ButtonStyleEnum,
   ButtonStateEnum,
 } from '../../../../shared/constants/button';
-import { IHealthMetric, IHealthMetricResponse } from '../../models/patient';
+import { IHealthMetric } from '../../models/patient';
 import { IUser } from '../../models/user';
 import { RoutePaths } from '../../../../core/constants/routes';
 import { PatientService } from '../../../../core/services/patient.service';
@@ -35,7 +35,6 @@ import {
   Consultation,
   Appointment,
   AppointmentStatus,
-  CustomFieldValue,
   CreateParticipantRequest,
 } from '../../../../core/models/consultation';
 import { ToasterService } from '../../../../core/services/toaster.service';

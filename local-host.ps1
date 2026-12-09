@@ -40,13 +40,19 @@ Stops whichever local stack (Docker and/or Native) is running.
 param(
     [int]$Port = 8090,
     [int]$BackendPort = 8200,
+    [ValidateRange(1024, 65533)]
+    [int]$LiveKitPort = 7880,
     [string]$BindIp = "",
     [ValidateSet("Auto", "Docker", "Native")]
     [string]$Mode = "Auto",
-    [string]$LiveKitUrl = "",
-    [string]$LiveKitApiKey = "",
-    [string]$LiveKitApiSecret = "",
+    [string]$LiveKitUrl = $env:LIVEKIT_URL,
+    [string]$LiveKitInternalUrl = $env:LIVEKIT_INTERNAL_URL,
+    [string]$LiveKitApiKey = $env:LIVEKIT_API_KEY,
+    [string]$LiveKitApiSecret = $env:LIVEKIT_API_SECRET,
+    [string]$LiveKitExecutable = "",
+    [switch]$NonInteractive,
     [switch]$NoBuild,
+    [switch]$ForceBuild,
     [switch]$Watch,
     [switch]$SkipSeed,
     [switch]$Down,
@@ -55,6 +61,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+if ($ForceBuild -and $NoBuild) { throw "Choose either -ForceBuild or -NoBuild." }
+if ($Watch -and $NoBuild) { throw "-Watch requires builds. Remove -NoBuild." }
 $RepoRoot = $PSScriptRoot
 Set-Location $RepoRoot
 
@@ -72,13 +80,77 @@ function Write-Ok([string]$msg)   { Write-Host "[ OK ] $msg" -ForegroundColor Gr
 function Write-Warn([string]$msg) { Write-Host "[WARN] $msg" -ForegroundColor Yellow }
 function Write-Err([string]$msg)  { Write-Host "[ERR ] $msg" -ForegroundColor Red }
 
+function Test-Command([string]$Command, [string[]]$Arguments) {
+    $ErrorActionPreference = "Continue"
+    $PSNativeCommandUseErrorActionPreference = $false
+    $null = & $Command @Arguments 2>&1
+    return $LASTEXITCODE -eq 0
+}
+
+function Confirm-DependencyAction([string]$Problem, [string]$Remedy) {
+    Write-Warn "$Problem $Remedy"
+    if ($NonInteractive -or [Console]::IsInputRedirected -or
+        (Read-Host "Run this step now? [y/N]") -notmatch '^(y|yes)$') { throw "$Problem $Remedy" }
+}
+
+function Install-WingetPackage([string]$Package) {
+    if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+        throw "WinGet is unavailable. Install $Package manually and reopen PowerShell."
+    }
+    & winget.exe install --exact --id $Package | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "WinGet failed to install $Package (exit $LASTEXITCODE)." }
+    $env:Path = @($env:Path, [Environment]::GetEnvironmentVariable("Path", "Machine"),
+        [Environment]::GetEnvironmentVariable("Path", "User")) -join ";"
+}
+
 function Test-DockerAvailable {
-    $dockerCmd = Get-Command docker -ErrorAction SilentlyContinue
-    if (-not $dockerCmd) { return $false }
-    $null = & docker info 2>&1
-    if ($LASTEXITCODE -ne 0) { return $false }
-    $null = & docker compose version 2>&1
-    return ($LASTEXITCODE -eq 0)
+    return (Get-Command docker -ErrorAction SilentlyContinue) -and
+        (Test-Command docker @("compose", "version")) -and (Test-Command docker @("info"))
+}
+
+function Confirm-DockerPrerequisites {
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        Confirm-DependencyAction "Docker CLI is missing. Docker mode needs the engine and Compose." "Install Docker Desktop using winget install --exact --id Docker.DockerDesktop."
+        Install-WingetPackage "Docker.DockerDesktop"
+    }
+    if (-not (Test-Command docker @("compose", "version"))) {
+        throw "Docker Compose V2 is missing. Repair Docker Desktop using winget upgrade --exact --id Docker.DockerDesktop."
+    }
+    if (-not (Test-Command docker @("info"))) {
+        $desktop = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
+        if (-not (Test-Path -LiteralPath $desktop)) {
+            throw "Docker engine is unreachable. Start the engine for the active Docker context or install Docker Desktop with the WSL2 backend."
+        }
+        Confirm-DependencyAction "Docker engine is stopped or inaccessible. The containers need it." "Start Docker Desktop and wait for the engine."
+        Start-Process -FilePath $desktop -WindowStyle Hidden
+        Wait-Ready "Docker engine" { Test-Command docker @("info") } -Attempts 45
+    }
+}
+
+function Wait-Ready([string]$Name, [scriptblock]$Check, [int]$Attempts = 30) {
+    for ($i = 0; $i -lt $Attempts; $i++) {
+        if (& $Check) { return }
+        Start-Sleep -Seconds 1
+    }
+    throw "$Name did not become ready. Check data/local/logs or .\local-host.ps1 -Logs for startup errors."
+}
+
+function Test-HttpReady([string]$Url) {
+    try {
+        $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 3
+        return $response.StatusCode -eq 200
+    } catch { return $false }
+}
+
+function Confirm-GatewayReady([string]$HostIp) {
+    Wait-Ready "Gateway API health" { Test-HttpReady "http://127.0.0.1:$Port/api/health/" }
+    foreach ($hostToCheck in (@("localhost", "127.0.0.1", $HostIp) | Select-Object -Unique)) {
+        $origin = "http://${hostToCheck}:$Port"
+        foreach ($route in @("/", "/student/", "/student/anonymous", "/counsellor/", "/en/admin/login/", "/api/config/")) {
+            if (-not (Test-HttpReady "$origin$route")) { throw "Gateway route failed at $origin$route." }
+        }
+        Write-Ok "Portal, Student, Anonymous Support, Counsellor, Admin and tenant API respond at $origin."
+    }
 }
 
 function Get-PrimaryLanIp {
@@ -127,7 +199,7 @@ function Stop-NativeProcesses {
         foreach ($entry in $entries) {
             if ($entry.pid) {
                 $proc = Get-Process -Id ([int]$entry.pid) -ErrorAction SilentlyContinue
-                if ($proc) {
+                if ($proc -and (-not $entry.started -or $proc.StartTime.ToUniversalTime().Ticks -eq $entry.started)) {
                     Write-Info "Stopping $($entry.name) (PID $($entry.pid))..."
                     Stop-Process -Id ([int]$entry.pid) -Force -ErrorAction SilentlyContinue
                     $stoppedAny = $true
@@ -159,12 +231,14 @@ function Ensure-LocalFiles([int]$GatewayPort, [string]$HostIp) {
     }
     $csrfLine = ($csrfOrigins | Select-Object -Unique) -join ","
 
-    $lkUrl = if ($LiveKitUrl) { $LiveKitUrl } else { "http://${baseHost}:7880" }
+    $lkUrl = if ($LiveKitUrl) { $LiveKitUrl } else { "http://${baseHost}:$LiveKitPort" }
+    $lkInternal = if ($LiveKitInternalUrl) { $LiveKitInternalUrl } elseif (-not $LiveKitUrl) { "http://livekit:$LiveKitPort" } else { $lkUrl }
     $lkKey = if ($LiveKitApiKey) { $LiveKitApiKey } else { "devkey" }
     $lkSecret = if ($LiveKitApiSecret) { $LiveKitApiSecret } else { "devsecret-change-in-production-32chars" }
 
     $envContent = @"
 # Auto-generated by local-host.ps1 (gitignored under data/local/)
+TAG=sukoon-local
 GATEWAY_PORT=$GatewayPort
 PATIENT_PORT=8081
 PRACTITIONER_PORT=8080
@@ -188,6 +262,7 @@ PATIENT_BASE_URL=http://${baseHost}:$GatewayPort/student
 PRACTITIONER_BASE_URL=http://${baseHost}:$GatewayPort/counsellor
 
 LIVEKIT_URL=$lkUrl
+LIVEKIT_INTERNAL_URL=$lkInternal
 LIVEKIT_API_KEY=$lkKey
 LIVEKIT_API_SECRET=$lkSecret
 
@@ -197,17 +272,17 @@ SUPERUSER_PASSWORD=Test1234
     Write-Utf8NoBom $EnvFile $envContent
 
     $nodeIpBlock = ""
-    if ($baseHost -ne "127.0.0.1") {
+    if ($baseHost -ne "127.0.0.1" -or $selectedMode -eq "Docker") {
         $nodeIpBlock = "  node_ip: `"$baseHost`"`n"
     }
     $livekitContent = @"
-port: 7880
+port: $LiveKitPort
 bind_addresses:
   - "0.0.0.0"
 
 rtc:
-  tcp_port: 7881
-  udp_port: 7882
+  tcp_port: $($LiveKitPort + 1)
+  udp_port: $($LiveKitPort + 2)
   use_external_ip: false
 ${nodeIpBlock}
 redis:
@@ -248,11 +323,13 @@ services:
     volumes:
       - ./data/local/livekit.local.yaml:/etc/livekit.local.yaml:ro
     ports: !override
-      - "0.0.0.0:7880:7880"
-      - "0.0.0.0:7881:7881"
-      - "0.0.0.0:7882:7882/udp"
+      - "0.0.0.0:$($LiveKitPort):$($LiveKitPort)"
+      - "0.0.0.0:$($LiveKitPort + 1):$($LiveKitPort + 1)"
+      - "0.0.0.0:$($LiveKitPort + 2):$($LiveKitPort + 2)/udp"
       - "0.0.0.0:3478:3478/udp"
       - "0.0.0.0:30000-30100:30000-30100/udp"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:$($LiveKitPort)/"]
 "@
     Write-Utf8NoBom $OverrideFile $overrideContent
 
@@ -457,14 +534,19 @@ from django.contrib.auth import get_user_model
 from consultations.models import BookingSlot
 
 User = get_user_model()
-tenant = Tenant.objects.filter(schema_name="sukoon").first() or Tenant.objects.exclude(schema_name="public").order_by("id").first()
-if tenant is None:
-    raise RuntimeError("No tenant found to attach local domains.")
+tenant = Tenant.objects.get(schema_name="sukoon")
 
-hosts = ["localhost", "127.0.0.1", "0.0.0.0", "$HostIp"]
+hosts = ["127.0.0.1", "$HostIp"]
 for h in dict.fromkeys(hosts):
     if h:
-        Domain.objects.get_or_create(domain=h, defaults={"tenant": tenant, "is_primary": False})
+        domain_obj, created = Domain.objects.get_or_create(
+            domain=h,
+            defaults={"tenant": tenant, "is_primary": False},
+        )
+        if not created and domain_obj.tenant_id != tenant.pk:
+            domain_obj.tenant = tenant
+            domain_obj.is_primary = False
+            domain_obj.save(update_fields=["tenant", "is_primary"])
 
 if "$seedFlag" == "1":
     with schema_context(tenant.schema_name):
@@ -540,16 +622,54 @@ print("Local domains and seed data ready for schema:", tenant.schema_name)
 
 function Find-PythonExe {
     $venvPy = Join-Path $RepoRoot "venv\Scripts\python.exe"
-    if (Test-Path $venvPy) { return $venvPy }
-    $cmd = Get-Command python -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
-    throw "Python executable was not found (checked $venvPy and PATH)."
+    if (-not (Test-Path -LiteralPath $venvPy) -or -not (Test-Command $venvPy @("--version"))) {
+        $missing = "The virtualenv at $venvPy is missing or unusable. Django, Daphne and Celery need it."
+        if (-not (Get-Command py.exe -ErrorAction SilentlyContinue) -or -not (Test-Command py.exe @("-3.13", "--version"))) {
+            Confirm-DependencyAction "$missing Python 3.13 is the repository's build and CI version." "Install using winget install --exact --id Python.Python.3.13."
+            Install-WingetPackage "Python.Python.3.13"
+        }
+        Confirm-DependencyAction $missing "Create it with py -3.13 -m venv venv."
+        & py.exe -3.13 -m venv (Join-Path $RepoRoot "venv")
+        if ($LASTEXITCODE -ne 0) { throw "Could not create the virtualenv (exit $LASTEXITCODE)." }
+    }
+
+    $imports = "import celery, daphne, django, django_tenants, livekit.api, psycopg, redis"
+    if (-not (Test-Command $venvPy @("-c", $imports))) {
+        Confirm-DependencyAction "The virtualenv is missing backend packages." "Run venv\Scripts\python.exe -m pip install -r backend\requirements.txt."
+        & $venvPy -m pip install -r (Join-Path $RepoRoot "backend\requirements.txt") | Out-Host
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Command $venvPy @("-c", $imports))) {
+            throw "Backend prerequisites are still unavailable after pip install."
+        }
+    }
+    return $venvPy
 }
 
 function Find-NodeExe {
-    $cmd = Get-Command node -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
-    throw "Node.js ('node') was not found in PATH."
+    $node = Get-Command node.exe -ErrorAction SilentlyContinue
+    $version = if ($node) { [version]((& $node.Source --version).TrimStart("v")) }
+    $supported = $version -and ($version.Major -eq 24 -or
+        ($version.Major -eq 22 -and $version.Minor -ge 12) -or
+        ($version.Major -eq 20 -and $version.Minor -ge 19))
+    if (-not $supported -or -not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
+        Confirm-DependencyAction "Compatible Node.js and npm are required by Angular 20 and the gateway." "Install Node.js 24 LTS using winget install --exact --id OpenJS.NodeJS.24."
+        Install-WingetPackage "OpenJS.NodeJS.24"
+        $node = Get-Command node.exe
+        if ((& $node.Source --version) -notmatch '^v24\.' -or -not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
+            throw "Node.js 24 and npm are still unavailable. Reopen PowerShell and check PATH."
+        }
+    }
+    return $node.Source
+}
+
+function Confirm-FrontendDependencies([string]$AppDir) {
+    if (Test-Path -LiteralPath (Join-Path $AppDir "node_modules\@angular\cli\bin\ng.js")) { return }
+    $app = Split-Path $AppDir -Leaf
+    Confirm-DependencyAction "$app/node_modules is missing or incomplete. The Angular build needs the locked packages." "Run npx --yes yarn@1.22.22 install --frozen-lockfile in $app."
+    Push-Location $AppDir
+    try {
+        & npx.cmd --yes yarn@1.22.22 install --frozen-lockfile
+        if ($LASTEXITCODE -ne 0) { throw "$app dependency installation failed (exit $LASTEXITCODE)." }
+    } finally { Pop-Location }
 }
 
 function Find-RedisExe {
@@ -560,11 +680,63 @@ function Find-RedisExe {
 }
 
 function Find-LiveKitExe {
+    if ($LiveKitExecutable) { return (Resolve-Path -LiteralPath $LiveKitExecutable).Path }
     $cmd = Get-Command livekit-server -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
     $localBin = Join-Path $LocalDir "livekit-server.exe"
     if (Test-Path $localBin) { return $localBin }
     return $null
+}
+
+function Install-LiveKitBinary {
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
+    $apiUrl = "https://api.github.com/repos/livekit/livekit/releases/latest"
+    $headers = @{ "User-Agent" = "sukoon-local-host" }
+    Write-Info "Fetching latest LiveKit release metadata ($arch)..."
+    $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers -TimeoutSec 20
+    $assetPattern = "windows_${arch}\.zip$"
+    $zipAsset = $release.assets | Where-Object { $_.name -match $assetPattern } | Select-Object -First 1
+    if (-not $zipAsset) {
+        throw "Could not find a Windows ($arch) LiveKit archive in release $($release.tag_name)."
+    }
+
+    $tmpDir = Join-Path $env:TEMP ("sukoon-livekit-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+    try {
+        $zipPath = Join-Path $tmpDir $zipAsset.name
+        Write-Info "Downloading $($zipAsset.name) ($($release.tag_name))..."
+        Invoke-WebRequest -Uri $zipAsset.browser_download_url -OutFile $zipPath -UseBasicParsing -TimeoutSec 120
+
+        $checksumAsset = $release.assets | Where-Object { $_.name -eq "checksums.txt" } | Select-Object -First 1
+        if ($checksumAsset) {
+            $checksumPath = Join-Path $tmpDir "checksums.txt"
+            Invoke-WebRequest -Uri $checksumAsset.browser_download_url -OutFile $checksumPath -UseBasicParsing -TimeoutSec 30
+            $expectedLine = Get-Content $checksumPath | Where-Object { $_ -match ([regex]::Escape($zipAsset.name) + '$') } | Select-Object -First 1
+            if ($expectedLine) {
+                $expectedHash = ($expectedLine -split '\s+')[0].Trim().ToLowerInvariant()
+                $actualHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+                if ($actualHash -ne $expectedHash) {
+                    throw "SHA-256 verification failed for $($zipAsset.name) (expected $expectedHash, got $actualHash)."
+                }
+                Write-Ok "Verified SHA-256 checksum for $($zipAsset.name)."
+            }
+        }
+
+        $extractDir = Join-Path $tmpDir "unzipped"
+        Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+        $exeSrc = Get-ChildItem -Path $extractDir -Filter "livekit-server.exe" -Recurse | Select-Object -First 1
+        if (-not $exeSrc) {
+            throw "livekit-server.exe was not found inside $($zipAsset.name)."
+        }
+
+        New-Item -ItemType Directory -Force -Path $LocalDir | Out-Null
+        $destExe = Join-Path $LocalDir "livekit-server.exe"
+        Copy-Item -Path $exeSrc.FullName -Destination $destExe -Force
+        Write-Ok "Installed livekit-server.exe ($($release.tag_name)) to $destExe"
+        return $destExe
+    } finally {
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmpDir
+    }
 }
 
 function Import-DotEnvIfUnset([string]$Path) {
@@ -582,6 +754,31 @@ function Import-DotEnvIfUnset([string]$Path) {
     }
 }
 
+function Test-FrontendNeedsBuild([string]$AppDir, [string]$IndexFile) {
+    if ($NoBuild) {
+        if (-not (Test-Path -LiteralPath $IndexFile)) { throw "-NoBuild requires an existing Angular bundle: $IndexFile." }
+        return $false
+    }
+    if ($ForceBuild -or -not (Test-Path -LiteralPath $IndexFile)) { return $true }
+
+    $builtTime = (Get-Item $IndexFile).LastWriteTimeUtc
+    $watchPaths = @("src", "public", "package.json", "yarn.lock", "angular.json", "tsconfig.json", "tsconfig.app.json", "ngsw-config.json")
+    foreach ($rel in $watchPaths) {
+        $p = Join-Path $AppDir $rel
+        if (-not (Test-Path $p)) { continue }
+        $item = Get-Item $p
+        if ($item.PSIsContainer) {
+            $newer = Get-ChildItem -Path $p -Recurse -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.LastWriteTimeUtc -gt $builtTime } |
+                Select-Object -First 1
+            if ($newer) { return $true }
+        } elseif ($item.LastWriteTimeUtc -gt $builtTime) {
+            return $true
+        }
+    }
+    return $false
+}
+
 function Invoke-NativePython([string]$PyExe, [string[]]$ArgsList) {
     Push-Location (Join-Path $RepoRoot "backend")
     try {
@@ -595,228 +792,243 @@ function Invoke-NativePython([string]$PyExe, [string[]]$ArgsList) {
 }
 
 function Start-DockerMode([string]$HostIp) {
-    Write-Info "Configuring Docker local stack (Gateway: 0.0.0.0:$Port, LAN IP: $HostIp)..."
+    if ($Watch) { throw "-Watch is available in Native mode." }
     Ensure-LocalFiles -GatewayPort $Port -HostIp $HostIp
-
+    Invoke-Compose @("config", "--quiet")
     if (-not $NoBuild) {
-        Write-Info "Building Docker images locally (api, admin, patient, practitioner)..."
-        Invoke-Compose @("build", "api", "admin", "patient", "practitioner")
+        $buildArgs = @("build")
+        if ($ForceBuild) { $buildArgs += "--no-cache" }
+        Invoke-Compose ($buildArgs + @("api", "admin", "patient", "practitioner"))
     } else {
-        Write-Info "Skipping Docker image build (-NoBuild)."
+        foreach ($service in @("backend", "admin", "patient", "practitioner")) {
+            $image = "docker.io/iabsis/hcw6-$($service):sukoon-local"
+            if (-not (Test-Command docker @("image", "inspect", $image))) {
+                throw "-NoBuild requires the local image $image. Rerun without -NoBuild."
+            }
+        }
     }
 
-    Write-Info "Starting PostgreSQL & Redis..."
-    Invoke-Compose @("up", "-d", "db", "redis")
-
-    Write-Info "Running database migrations & tenant bootstrap..."
-    Invoke-Compose @("run", "--rm", "migrate")
-    Invoke-Compose @("run", "--rm", "--no-deps", "provision")
-
-    Write-Info "Starting all services (api, admin, celery, scheduler, livekit, patient, practitioner, gateway)..."
-    Invoke-Compose @("up", "-d", "api", "admin", "celery", "scheduler", "livekit", "patient", "practitioner", "gateway")
-
-    Write-Info "Waiting for API health check..."
-    for ($i = 0; $i -lt 45; $i++) {
-        $status = & docker inspect --format "{{.State.Health.Status}}" "$ProjectName-api-1" 2>$null
-        if ($status -eq "healthy") { break }
-        Start-Sleep -Seconds 2
-    }
-
-    Write-Info "Running sync_sukoon..."
-    Invoke-Compose @("exec", "-T", "api", "python", "manage.py", "sync_sukoon")
-
-    Write-Info "Registering local host domains & demo users..."
+    $infra = @("db", "redis")
+    if (-not $LiveKitUrl) { $infra += "livekit" }
+    Invoke-Compose (@("up", "-d", "--wait", "--wait-timeout", "150") + $infra)
+    Invoke-Compose @("run", "--rm", "--no-deps", "-T", "migrate")
+    Invoke-Compose @("run", "--rm", "--no-deps", "-T", "provision", "python", "manage.py", "bootstrap_tenant", "--skip-email-check", "--skip-s3-check")
     $pySetup = Get-SeedScript -HostIp $HostIp -SeedDemoUsers (-not $SkipSeed)
     $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pySetup))
-    Invoke-Compose @("exec", "-T", "api", "sh", "-c", "echo $b64 | base64 -d | python manage.py shell")
-
-    Write-Info "Restarting gateway..."
-    Invoke-Compose @("restart", "gateway")
-
-    Print-Summary -RunningMode "Docker" -HostIp $HostIp -LiveKitStatus "http://${HostIp}:7880 (local LiveKit container)"
+    Invoke-Compose @("run", "--rm", "--no-deps", "-T", "api", "python", "manage.py", "shell", "-c", "import base64; exec(base64.b64decode('$b64').decode())")
+    Invoke-Compose @("run", "--rm", "--no-deps", "-T", "api", "python", "manage.py", "sync_sukoon", "--all-tenants", "--check-livekit")
+    Invoke-Compose @("up", "-d", "--no-build", "--wait", "--wait-timeout", "180", "api", "admin", "celery", "scheduler", "patient", "practitioner", "gateway")
+    Confirm-GatewayReady $HostIp
+    $status = if ($LiveKitUrl) { $LiveKitUrl } else { "http://${HostIp}:$LiveKitPort (local LiveKit container)" }
+    Print-Summary -RunningMode "Docker" -HostIp $HostIp -LiveKitStatus $status
 }
 
 function Start-NativeMode([string]$HostIp) {
+    Import-DotEnvIfUnset (Join-Path $RepoRoot "backend\.env")
+    $pgHost = if ($env:DATABASE_HOST) { $env:DATABASE_HOST } else { "127.0.0.1" }
+    $pgPort = if ($env:DATABASE_PORT) { [int]$env:DATABASE_PORT } else { 5432 }
+    $redisHost = if ($env:REDIS_HOST) { $env:REDIS_HOST } else { "127.0.0.1" }
+    $redisPort = if ($env:REDIS_PORT) { [int]$env:REDIS_PORT } else { 6379 }
+    $env:DATABASE_HOST = $pgHost
+    $env:DATABASE_PORT = "$pgPort"
+    $env:REDIS_HOST = $redisHost
+    $env:REDIS_PORT = "$redisPort"
+    $env:DEFAULT_TIME_ZONE = "Asia/Kolkata"
     $pyExe = Find-PythonExe
     $nodeExe = Find-NodeExe
     $npmCmd = (Get-Command npm.cmd -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
     if (-not $npmCmd) { $npmCmd = "npm.cmd" }
 
-    Write-Info "Starting in NATIVE fallback mode (Gateway: 0.0.0.0:$Port, Daphne: 0.0.0.0:$BackendPort, LAN IP: $HostIp)..."
-    $null = Stop-NativeProcesses
+    Write-Info "Starting in NATIVE fallback mode (Gateway: 0.0.0.0:$Port, Daphne: 127.0.0.1:$BackendPort, LAN IP: $HostIp)..."
     Ensure-LocalFiles -GatewayPort $Port -HostIp $HostIp
+    $wasManagedRedis = (Test-Path -LiteralPath $PidFile) -and
+        ((Get-Content -LiteralPath $PidFile -Raw | ConvertFrom-Json).name -contains "redis")
+    $null = Stop-NativeProcesses
+    foreach ($listenPort in @($Port, $BackendPort)) {
+        if (Test-TcpPort "127.0.0.1" $listenPort) { throw "Port $listenPort is already in use." }
+    }
 
-    # Check PostgreSQL
-    if (-not (Test-TcpPort "127.0.0.1" 5432)) {
-        $pgSvc = Get-Service -Name "*postgres*" -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($pgSvc -and $pgSvc.Status -ne "Running") {
-            Write-Info "Starting PostgreSQL service ($($pgSvc.Name))..."
-            Start-Service $pgSvc.Name
-            Start-Sleep -Seconds 2
+    if (-not (Test-TcpPort $pgHost $pgPort)) {
+        if ($pgHost -notin @("localhost", "127.0.0.1")) {
+            throw "PostgreSQL is unreachable at ${pgHost}:$pgPort. Start the configured database server."
+        }
+        $service = Get-Service -Name "*postgres*" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $service) {
+            Confirm-DependencyAction "PostgreSQL is missing. It stores the Django tenant schemas." "Install using winget install --exact --id PostgreSQL.PostgreSQL.18."
+            Install-WingetPackage "PostgreSQL.PostgreSQL.18"
+            throw "Configure the PostgreSQL database and role in backend/.env, then rerun."
+        }
+        if ($service.Status -ne "Running") {
+            Confirm-DependencyAction "PostgreSQL service $($service.Name) is stopped. It stores the tenant schemas." "Start it from an elevated PowerShell with Start-Service $($service.Name)."
+            Start-Service -Name $service.Name
+        }
+        Wait-Ready "PostgreSQL at ${pgHost}:$pgPort" { Test-TcpPort $pgHost $pgPort } -Attempts 10
+    }
+    foreach ($name in @("DATABASE_NAME", "DATABASE_USER", "DATABASE_PASSWORD")) {
+        if (-not [Environment]::GetEnvironmentVariable($name)) {
+            throw "$name is missing. Configure the PostgreSQL database and role in backend/.env."
         }
     }
-    if (-not (Test-TcpPort "127.0.0.1" 5432)) {
-        throw "PostgreSQL is not reachable on 127.0.0.1:5432."
-    }
-    Write-Ok "PostgreSQL ready on 127.0.0.1:5432."
 
     $pids = @()
-
-    # Ensure Redis is running
-    if (-not (Test-TcpPort "127.0.0.1" 6379)) {
-        $redisExe = Find-RedisExe
-        if (-not $redisExe) {
-            throw "Redis is not listening on 127.0.0.1:6379 and redis-server.exe was not found."
-        }
-        Write-Info "Starting Redis ($redisExe)..."
-        $redisProc = Start-Process -FilePath $redisExe -WorkingDirectory $LocalDir -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogsDir "redis.out.log") -RedirectStandardError (Join-Path $LogsDir "redis.err.log") -PassThru
-        $pids += @{ name = "redis"; pid = $redisProc.Id }
-        for ($i = 0; $i -lt 15; $i++) {
-            if (Test-TcpPort "127.0.0.1" 6379) { break }
-            Start-Sleep -Milliseconds 300
-        }
-    }
-    Write-Ok "Redis ready on 127.0.0.1:6379."
-
-    # Build or verify Angular bundles unless -NoBuild
-    $patientIndex = Join-Path $RepoRoot "patient\www\index.html"
-    $practitionerIndex = Join-Path $RepoRoot "practitioner\dist\practitioner\browser\index.html"
-    if (-not $NoBuild -or -not (Test-Path $patientIndex)) {
-        Write-Info "Building Student (patient) production bundle..."
-        Push-Location (Join-Path $RepoRoot "patient")
-        try {
-            & $npmCmd run build
-            if ($LASTEXITCODE -ne 0) { throw "patient build failed." }
-        } finally { Pop-Location }
-    } else {
-        Write-Info "Using existing Student bundle (-NoBuild)."
-    }
-
-    if (-not $NoBuild -or -not (Test-Path $practitionerIndex)) {
-        Write-Info "Building Counsellor (practitioner) production bundle..."
-        Push-Location (Join-Path $RepoRoot "practitioner")
-        try {
-            & $npmCmd run build
-            if ($LASTEXITCODE -ne 0) { throw "practitioner build failed." }
-        } finally { Pop-Location }
-    } else {
-        Write-Info "Using existing Counsellor bundle (-NoBuild)."
-    }
-
-    # Optional LiveKit native binary vs explicit URL
-    $lkExe = Find-LiveKitExe
-    $lkStatusText = ""
-    if ($LiveKitUrl) {
-        $env:LIVEKIT_URL = $LiveKitUrl
-        if ($LiveKitApiKey) { $env:LIVEKIT_API_KEY = $LiveKitApiKey }
-        if ($LiveKitApiSecret) { $env:LIVEKIT_API_SECRET = $LiveKitApiSecret }
-        $lkStatusText = "$($env:LIVEKIT_URL) (external LiveKit)"
-    } elseif ($lkExe) {
-        if (-not (Test-TcpPort "127.0.0.1" 7880)) {
-            Write-Info "Starting local livekit-server ($lkExe)..."
-            $env:LIVEKIT_KEYS = "devkey: devsecret-change-in-production-32chars"
-            $lkConfigNative = Join-Path $LocalDir "livekit.native.yaml"
-            $lkYamlText = (Get-Content $LiveKitFile -Raw) -replace "address:\s*redis:6379", "address: 127.0.0.1:6379"
-            Write-Utf8NoBom $lkConfigNative $lkYamlText
-            $lkProc = Start-Process -FilePath $lkExe -ArgumentList @("--config", $lkConfigNative) -WorkingDirectory $LocalDir -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogsDir "livekit.out.log") -RedirectStandardError (Join-Path $LogsDir "livekit.err.log") -PassThru
-            $pids += @{ name = "livekit"; pid = $lkProc.Id }
-        }
-        $env:LIVEKIT_URL = "http://${HostIp}:7880"
-        $env:LIVEKIT_API_KEY = "devkey"
-        $env:LIVEKIT_API_SECRET = "devsecret-change-in-production-32chars"
-        $lkStatusText = "http://${HostIp}:7880 (local livekit-server)"
-    } else {
-        $lkStatusText = "No local livekit-server.exe / Docker (WebRTC calls require Docker, data/local/livekit-server.exe, or -LiveKitUrl)"
-        Write-Warn $lkStatusText
-    }
-
-    # Configure Django environment (process env overrides backend/.env)
-    Import-DotEnvIfUnset (Join-Path $RepoRoot "backend\.env")
-    $baseHost = if ($HostIp -and $HostIp -ne "0.0.0.0") { $HostIp } else { "127.0.0.1" }
-    $csrfList = @(
-        "http://localhost:$Port",
-        "http://127.0.0.1:$Port",
-        "http://0.0.0.0:$Port",
-        "http://localhost:$BackendPort",
-        "http://127.0.0.1:$BackendPort"
-    )
-    if ($baseHost -ne "127.0.0.1") {
-        $csrfList += "http://${baseHost}:$Port"
-        $csrfList += "http://${baseHost}:$BackendPort"
-    }
-    $env:PYTHONUNBUFFERED = "1"
-    $env:ALLOWED_HOSTS = "*"
-    $env:CSRF_TRUSTED_ORIGINS = ($csrfList | Select-Object -Unique) -join ","
-    $env:TENANT_SCHEMA = "sukoon"
-    $env:TENANT_NAME = "Sukoon @ NITSRI (Local)"
-    $env:TENANT_PRIMARY_DOMAIN = "localhost"
-    $env:BACKEND_BASE_URL = "http://${baseHost}:$Port"
-    $env:PATIENT_BASE_URL = "http://${baseHost}:$Port/student"
-    $env:PRACTITIONER_BASE_URL = "http://${baseHost}:$Port/counsellor"
-    $env:STATIC_ROOT = (Join-Path $LocalDir "statics") -replace "\\", "/"
-    $env:MEDIA_ROOT = (Join-Path $LocalDir "uploads") -replace "\\", "/"
-    $env:SUPERUSER_EMAIL = "admin@example.com"
-    $env:SUPERUSER_PASSWORD = "Test1234"
-    New-Item -ItemType Directory -Force -Path (Join-Path $LocalDir "uploads") | Out-Null
-    New-Item -ItemType Directory -Force -Path (Join-Path $LocalDir "statics") | Out-Null
-
-    Write-Info "Running Django migrations & static collection..."
-    Invoke-NativePython $pyExe @("manage.py", "migrate", "--noinput")
-    Invoke-NativePython $pyExe @("manage.py", "collectstatic", "--noinput")
-    Invoke-NativePython $pyExe @("manage.py", "bootstrap_tenant", "--skip-email-check", "--skip-s3-check")
-    Invoke-NativePython $pyExe @("manage.py", "sync_sukoon")
-
-    Write-Info "Registering local host domains & demo users..."
-    $pySetup = Get-SeedScript -HostIp $HostIp -SeedDemoUsers (-not $SkipSeed)
-    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pySetup))
-    Invoke-NativePython $pyExe @("manage.py", "shell", "-c", "import base64; exec(base64.b64decode('$b64').decode())")
-
-    # Launch Daphne (0.0.0.0:$BackendPort), Celery (-P solo), and Node Reverse-Proxy Gateway (0.0.0.0:$Port)
-    Write-Info "Starting Daphne ASGI server on 0.0.0.0:$BackendPort..."
-    $daphneProc = Start-Process -FilePath $pyExe -ArgumentList @("-m", "daphne", "-b", "0.0.0.0", "-p", "$BackendPort", "core.asgi:application") -WorkingDirectory (Join-Path $RepoRoot "backend") -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogsDir "daphne.out.log") -RedirectStandardError (Join-Path $LogsDir "daphne.err.log") -PassThru
-    $pids += @{ name = "daphne"; pid = $daphneProc.Id }
-
-    Write-Info "Starting Celery worker (-P solo)..."
-    $celeryProc = Start-Process -FilePath $pyExe -ArgumentList @("-m", "celery", "-A", "core.celery", "worker", "-P", "solo", "--loglevel=info") -WorkingDirectory (Join-Path $RepoRoot "backend") -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogsDir "celery.out.log") -RedirectStandardError (Join-Path $LogsDir "celery.err.log") -PassThru
-    $pids += @{ name = "celery"; pid = $celeryProc.Id }
-
-    $env:GATEWAY_PORT = "$Port"
-    $env:BACKEND_PORT = "$BackendPort"
-    $env:REPO_ROOT = $RepoRoot
-    Write-Info "Starting Node Gateway on 0.0.0.0:$Port..."
-    $gwProc = Start-Process -FilePath $nodeExe -ArgumentList @($GatewayScript) -WorkingDirectory $RepoRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogsDir "gateway.out.log") -RedirectStandardError (Join-Path $LogsDir "gateway.err.log") -PassThru
-    $pids += @{ name = "gateway"; pid = $gwProc.Id }
-
-    if ($Watch) {
-        Write-Info "Starting Angular watch builds (-Watch)..."
-        $npxCmd = (Get-Command npx.cmd -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
-        if (-not $npxCmd) { $npxCmd = "npx.cmd" }
-        $pwProc = Start-Process -FilePath $npxCmd -ArgumentList @("ng", "build", "--watch", "--configuration=production") -WorkingDirectory (Join-Path $RepoRoot "patient") -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogsDir "patient-watch.out.log") -RedirectStandardError (Join-Path $LogsDir "patient-watch.err.log") -PassThru
-        $cwProc = Start-Process -FilePath $npxCmd -ArgumentList @("ng", "build", "--watch", "--configuration=production") -WorkingDirectory (Join-Path $RepoRoot "practitioner") -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogsDir "practitioner-watch.out.log") -RedirectStandardError (Join-Path $LogsDir "practitioner-watch.err.log") -PassThru
-        $pids += @{ name = "patient-watch"; pid = $pwProc.Id }
-        $pids += @{ name = "practitioner-watch"; pid = $cwProc.Id }
-    }
-
-    Write-Utf8NoBom $PidFile ($pids | ConvertTo-Json -Depth 3)
-
-    Write-Info "Waiting for local gateway + API health check..."
-    $ready = $false
-    for ($i = 0; $i -lt 30; $i++) {
-        try {
-            $resp = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/api/health/" -UseBasicParsing -TimeoutSec 2
-            if ($resp.StatusCode -eq 200) {
-                $ready = $true
-                break
+    try {
+        if (-not (Test-TcpPort $redisHost $redisPort)) {
+            if ($redisHost -notin @("localhost", "127.0.0.1")) {
+                throw "Redis is unreachable at ${redisHost}:$redisPort. Start the configured Redis server."
             }
-        } catch {
+            $redisExe = Find-RedisExe
+            if (-not $redisExe) {
+                Confirm-DependencyAction "Redis is missing. Django WebSockets, cache and Celery need it." "Install using winget install --exact --id taizod1024.redis-windows-fork."
+                Install-WingetPackage "taizod1024.redis-windows-fork"
+                $redisExe = Find-RedisExe
+                if (-not $redisExe) { throw "Redis executable still unavailable after installation." }
+            }
+            if (-not $wasManagedRedis) {
+                Confirm-DependencyAction "Redis is stopped at ${redisHost}:$redisPort. Calls and chat need Redis." "Start the local Redis process on loopback."
+            }
+            $redisProc = Start-Process -FilePath $redisExe -ArgumentList @("--bind", "127.0.0.1", "--port", "$redisPort") -WorkingDirectory $LocalDir -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogsDir "redis.out.log") -RedirectStandardError (Join-Path $LogsDir "redis.err.log") -PassThru
+            $pids += @{ name = "redis"; pid = $redisProc.Id }
+            Wait-Ready "Redis at ${redisHost}:$redisPort" { Test-TcpPort $redisHost $redisPort } -Attempts 15
         }
-        Start-Sleep -Seconds 1
-    }
-    if (-not $ready) {
-        Write-Warn "Gateway/API did not respond 200 on http://127.0.0.1:$Port/api/health/ within 30s. Check logs via .\local-host.ps1 -Logs"
-    }
 
-    Print-Summary -RunningMode "Native (Fallback)" -HostIp $HostIp -LiveKitStatus $lkStatusText
+        # Build or verify Angular bundles (skip unchanged bundles unless -ForceBuild)
+        $patientDir = Join-Path $RepoRoot "patient"
+        $practitionerDir = Join-Path $RepoRoot "practitioner"
+        $patientIndex = Join-Path $patientDir "www\index.html"
+        $practitionerIndex = Join-Path $practitionerDir "dist\practitioner\browser\index.html"
+
+        if (Test-FrontendNeedsBuild $patientDir $patientIndex) {
+            Write-Info "Building Student (patient) production bundle..."
+            Confirm-FrontendDependencies $patientDir
+            Push-Location $patientDir
+            try {
+                & $npmCmd run build
+                if ($LASTEXITCODE -ne 0) { throw "patient build failed." }
+            } finally { Pop-Location }
+        } else {
+            Write-Info "Student bundle is up to date (skipping build; pass -ForceBuild to rebuild)."
+        }
+
+        if (Test-FrontendNeedsBuild $practitionerDir $practitionerIndex) {
+            Write-Info "Building Counsellor (practitioner) production bundle..."
+            Confirm-FrontendDependencies $practitionerDir
+            Push-Location $practitionerDir
+            try {
+                & $npmCmd run build
+                if ($LASTEXITCODE -ne 0) { throw "practitioner build failed." }
+            } finally { Pop-Location }
+        } else {
+            Write-Info "Counsellor bundle is up to date (skipping build; pass -ForceBuild to rebuild)."
+        }
+
+        if ($LiveKitUrl) {
+            $env:LIVEKIT_URL = $LiveKitUrl
+            $env:LIVEKIT_INTERNAL_URL = if ($LiveKitInternalUrl) { $LiveKitInternalUrl } else { $LiveKitUrl }
+            $env:LIVEKIT_API_KEY = $LiveKitApiKey
+            $env:LIVEKIT_API_SECRET = $LiveKitApiSecret
+        } else {
+            $env:LIVEKIT_URL = "http://${HostIp}:$LiveKitPort"
+            $env:LIVEKIT_INTERNAL_URL = "http://127.0.0.1:$LiveKitPort"
+            $env:LIVEKIT_API_KEY = if ($LiveKitApiKey) { $LiveKitApiKey } else { "devkey" }
+            $env:LIVEKIT_API_SECRET = if ($LiveKitApiSecret) { $LiveKitApiSecret } else { "devsecret-change-in-production-32chars" }
+            if (-not (Test-TcpPort "127.0.0.1" $LiveKitPort)) {
+                $lkExe = Find-LiveKitExe
+                if (-not $lkExe) {
+                    Confirm-DependencyAction "livekit-server.exe is missing. LiveKit is required for WebRTC calling." "Open the official LiveKit releases page, or pass an installed executable or external LiveKit URL."
+                    Start-Process "https://github.com/livekit/livekit/releases"
+                    throw "Place livekit-server.exe in $LocalDir or pass -LiveKitExecutable, then rerun."
+                }
+                $lkConfigNative = Join-Path $LocalDir "livekit.native.yaml"
+                $lkYaml = (Get-Content $LiveKitFile -Raw) -replace "address:\s*redis:6379", "address: ${redisHost}:$redisPort"
+                Write-Utf8NoBom $lkConfigNative $lkYaml
+                $env:LIVEKIT_KEYS = "$($env:LIVEKIT_API_KEY): $($env:LIVEKIT_API_SECRET)"
+                $lkProc = Start-Process -FilePath $lkExe -ArgumentList @("--config", ('"{0}"' -f $lkConfigNative), "--redis-host", "${redisHost}:$redisPort") -WorkingDirectory $LocalDir -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogsDir "livekit.out.log") -RedirectStandardError (Join-Path $LogsDir "livekit.err.log") -PassThru
+                $pids += @{ name = "livekit"; pid = $lkProc.Id }
+            }
+        }
+        $healthUrl = ($env:LIVEKIT_INTERNAL_URL -replace "^ws", "http").TrimEnd("/") + "/"
+        Wait-Ready "LiveKit at $healthUrl" { Test-HttpReady $healthUrl } -Attempts 15
+
+        $baseHost = if ($HostIp -and $HostIp -ne "0.0.0.0") { $HostIp } else { "127.0.0.1" }
+        $csrfList = @(
+            "http://localhost:$Port",
+            "http://127.0.0.1:$Port",
+            "http://0.0.0.0:$Port",
+            "http://localhost:$BackendPort",
+            "http://127.0.0.1:$BackendPort"
+        )
+        if ($baseHost -ne "127.0.0.1") {
+            $csrfList += "http://${baseHost}:$Port"
+            $csrfList += "http://${baseHost}:$BackendPort"
+        }
+        $env:PYTHONUNBUFFERED = "1"
+        $env:ALLOWED_HOSTS = (@("localhost", "127.0.0.1", $baseHost) | Select-Object -Unique) -join ","
+        $env:CSRF_TRUSTED_ORIGINS = ($csrfList | Select-Object -Unique) -join ","
+        $env:TENANT_SCHEMA = "sukoon"
+        $env:TENANT_NAME = "Sukoon @ NITSRI (Local)"
+        $env:TENANT_PRIMARY_DOMAIN = "localhost"
+        $env:BACKEND_BASE_URL = "http://${baseHost}:$Port"
+        $env:PATIENT_BASE_URL = "http://${baseHost}:$Port/student"
+        $env:PRACTITIONER_BASE_URL = "http://${baseHost}:$Port/counsellor"
+        $env:STATIC_ROOT = (Join-Path $LocalDir "statics") -replace "\\", "/"
+        $env:MEDIA_ROOT = (Join-Path $LocalDir "uploads") -replace "\\", "/"
+        if (-not $env:DJANGOSECRET_KEY) { $env:DJANGOSECRET_KEY = "sukoon-local-dev-secret-key-not-for-prod" }
+        if (-not $env:SUPERUSER_EMAIL) { $env:SUPERUSER_EMAIL = "admin@example.com" }
+        if (-not $env:SUPERUSER_PASSWORD) { $env:SUPERUSER_PASSWORD = "Test1234" }
+        New-Item -ItemType Directory -Force -Path (Join-Path $LocalDir "uploads") | Out-Null
+        New-Item -ItemType Directory -Force -Path (Join-Path $LocalDir "statics") | Out-Null
+
+        Write-Info "Running Django migrations & static collection..."
+        Invoke-NativePython $pyExe @("manage.py", "migrate", "--noinput")
+        Invoke-NativePython $pyExe @("manage.py", "collectstatic", "--noinput")
+        Invoke-NativePython $pyExe @("manage.py", "bootstrap_tenant", "--skip-email-check", "--skip-s3-check")
+
+        Write-Info "Registering local host domains & demo users..."
+        $pySetup = Get-SeedScript -HostIp $HostIp -SeedDemoUsers (-not $SkipSeed)
+        $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pySetup))
+        Invoke-NativePython $pyExe @("manage.py", "shell", "-c", "import base64; exec(base64.b64decode('$b64').decode())")
+
+        Invoke-NativePython $pyExe @("manage.py", "sync_sukoon", "--all-tenants", "--check-livekit")
+
+        # Launch Daphne (127.0.0.1:$BackendPort), Celery (-P solo), and Node Reverse-Proxy Gateway (0.0.0.0:$Port)
+        Write-Info "Starting Daphne ASGI server on 127.0.0.1:$BackendPort..."
+        $daphneProc = Start-Process -FilePath $pyExe -ArgumentList @("-m", "daphne", "-b", "127.0.0.1", "-p", "$BackendPort", "core.asgi:application") -WorkingDirectory (Join-Path $RepoRoot "backend") -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogsDir "daphne.out.log") -RedirectStandardError (Join-Path $LogsDir "daphne.err.log") -PassThru
+        $pids += @{ name = "daphne"; pid = $daphneProc.Id }
+
+        Write-Info "Starting Celery worker (-P solo)..."
+        $celeryProc = Start-Process -FilePath $pyExe -ArgumentList @("-m", "celery", "-A", "core.celery", "worker", "-P", "solo", "--loglevel=info") -WorkingDirectory (Join-Path $RepoRoot "backend") -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogsDir "celery.out.log") -RedirectStandardError (Join-Path $LogsDir "celery.err.log") -PassThru
+        $pids += @{ name = "celery"; pid = $celeryProc.Id }
+
+        $env:GATEWAY_PORT = "$Port"
+        $env:BACKEND_PORT = "$BackendPort"
+        $env:REPO_ROOT = $RepoRoot
+        Write-Info "Starting Node Gateway on 0.0.0.0:$Port..."
+        $gwProc = Start-Process -FilePath $nodeExe -ArgumentList @(('"{0}"' -f $GatewayScript)) -WorkingDirectory $RepoRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogsDir "gateway.out.log") -RedirectStandardError (Join-Path $LogsDir "gateway.err.log") -PassThru
+        $pids += @{ name = "gateway"; pid = $gwProc.Id }
+
+        if ($Watch) {
+            Write-Info "Starting Angular watch builds (-Watch)..."
+            foreach ($app in @("patient", "practitioner")) {
+                $appDir = Join-Path $RepoRoot $app
+                Confirm-FrontendDependencies $appDir
+                $cli = Join-Path $appDir "node_modules\@angular\cli\bin\ng.js"
+                $watcher = Start-Process -FilePath $nodeExe -ArgumentList @(('"{0}"' -f $cli), "build", "--watch", "--configuration=production") -WorkingDirectory $appDir -WindowStyle Hidden -RedirectStandardOutput (Join-Path $LogsDir "$app-watch.out.log") -RedirectStandardError (Join-Path $LogsDir "$app-watch.err.log") -PassThru
+                $pids += @{ name = "$app-watch"; pid = $watcher.Id }
+            }
+        }
+
+        Confirm-GatewayReady $HostIp
+        foreach ($entry in $pids) {
+            $process = Get-Process -Id $entry.pid -ErrorAction SilentlyContinue
+            if (-not $process) { throw "$($entry.name) exited during startup. Check $LogsDir." }
+            $entry.started = $process.StartTime.ToUniversalTime().Ticks
+        }
+        Write-Utf8NoBom $PidFile (ConvertTo-Json -InputObject $pids -Depth 3)
+    } catch {
+        foreach ($entry in $pids) { Stop-Process -Id $entry.pid -ErrorAction SilentlyContinue }
+        throw
+    }
+    Print-Summary -RunningMode "Native" -HostIp $HostIp -LiveKitStatus $env:LIVEKIT_URL
 }
 
 function Print-Summary([string]$RunningMode, [string]$HostIp, [string]$LiveKitStatus) {
@@ -834,7 +1046,7 @@ function Print-Summary([string]$RunningMode, [string]$HostIp, [string]$LiveKitSt
     if (-not $SkipSeed) {
         Write-Host "  Local Demo Accounts (Password: Test1234):"
         Write-Host "    Counsellors: ananya.sharma@nitsri.ac.in | aarav.mehta@nitsri.ac.in | kavita.kaul@nitsri.ac.in"
-        Write-Host "    Student:     student1@nitsri.ac.in"
+        Write-Host "    Student:     student1@nitsri.ac.in (email or SMS code)"
         Write-Host "    Admin:       admin@example.com"
         Write-Host ""
     }
@@ -891,10 +1103,7 @@ if ($Logs) {
 
 $selectedMode = switch ($Mode) {
     "Docker" {
-        if (-not $dockerReady) {
-            Write-Err "Docker CLI/daemon is unavailable for -Mode Docker. Re-run with -Mode Auto or -Mode Native."
-            exit 1
-        }
+        if (-not $dockerReady) { Confirm-DockerPrerequisites }
         "Docker"
     }
     "Native" { "Native" }
@@ -907,6 +1116,13 @@ $selectedMode = switch ($Mode) {
     }
 }
 
+if ($LiveKitUrl -and (-not $LiveKitApiKey -or -not $LiveKitApiSecret)) {
+    throw "External LiveKit requires an API key and secret in the flags or environment."
+}
+
+if ($BindIp -ne "127.0.0.1" -and $BindIp -notin @(Get-NetIPAddress -AddressFamily IPv4 | Select-Object -ExpandProperty IPAddress)) {
+    throw "-BindIp must be an IPv4 address assigned to this Windows host."
+}
 if ($selectedMode -eq "Docker") {
     Start-DockerMode -HostIp $BindIp
 } else {

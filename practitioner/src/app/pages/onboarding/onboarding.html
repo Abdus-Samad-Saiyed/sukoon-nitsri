@@ -31,10 +31,9 @@
           class="onboarding-form">
           @if (preferredLanguageOptions().length > 1) {
           <div class="form-group">
-            <label class="form-label"
-              >{{ 'onboarding.preferredLanguage' | translate }}</label
-            >
+
             <app-select
+              [label]="'onboarding.preferredLanguage' | translate"
               formControlName="preferred_language"
               [options]="preferredLanguageOptions()"
               [placeholder]="'onboarding.selectLanguage' | translate">
@@ -43,11 +42,9 @@
           }
 
           <div class="form-group">
-            <label class="form-label">
-              {{ 'onboarding.communicationMethod' | translate }}
-              <span class="required">*</span>
-            </label>
+
             <app-select
+              [label]="'onboarding.communicationMethod' | translate" [required]="true"
               formControlName="communication_method"
               [options]="communicationMethods"
               [invalid]="(onboardingForm.get('communication_method')?.invalid && onboardingForm.get('communication_method')?.touched) || false">
@@ -59,11 +56,11 @@
 
           @if (showMobilePhone) {
           <div class="form-group">
-            <label class="form-label">
+            <label class="form-label" for="onboarding-phone">
               {{ 'onboarding.mobilePhone' | translate }}
               <span class="required">*</span>
             </label>
-            <input
+            <input id="onboarding-phone"
               type="tel"
               class="form-input"
               formControlName="mobile_phone_number"
@@ -73,11 +70,11 @@
 
           @if (requiresPassphrase()) {
           <div class="form-group">
-            <label class="form-label">
+            <label class="form-label" for="onboarding-passphrase">
               {{ 'onboarding.encryptionPassphrase' | translate }}
               <span class="required">*</span>
             </label>
-            <input
+            <input id="onboarding-passphrase"
               type="password"
               class="form-input"
               formControlName="encryption_passphrase"

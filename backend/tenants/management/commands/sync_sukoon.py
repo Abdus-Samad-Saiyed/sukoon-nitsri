@@ -8,9 +8,11 @@ from datetime import time
 import os
 
 from constance import config
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
-from django.db.models import ProtectedError
+from django.db import transaction
+from django.db.models import ProtectedError, Q
 from django_tenants.utils import schema_context
 
 from consultations.models import (
@@ -45,6 +47,9 @@ LEGACY_MEDICAL_REASONS = {
     "Skin lesion evaluation",
     "Acne treatment follow-up",
     "Eczema management",
+    "Book appointment (General)",
+    "Book appointment (Cardiology)",
+    "Book appointment (Dermatology)",
 }
 
 LEGACY_CONSULTATION_TITLES = {
@@ -80,11 +85,48 @@ LEGACY_CONSULTATION_TITLES = {
         "Mindfulness & relaxation follow-up",
         "Reviewing daily relaxation exercises.",
     ),
+    "Sports injury rehabilitation": (
+        "Personal wellbeing check-in",
+        "Check-in on stress recovery and daily routine.",
+    ),
+    "Anxiety and insomnia management": (
+        "Anxiety & sleep support",
+        "Counselling session on managing anxiety and sleep habits.",
+    ),
+    "Allergy testing results": (
+        "Semester adjustment check-in",
+        "Check-in on settling into the semester.",
+    ),
+    "Vaccination schedule review": (
+        "Campus support orientation",
+        "Overview of available counselling and peer support options.",
+    ),
+    "Arrhythmia investigation": (
+        "Academic stress follow-up",
+        "Follow-up discussion on academic workload and coping strategies.",
+    ),
+    "Post-COVID respiratory follow-up": (
+        "Wellness & recovery check-in",
+        "Supportive check-in on rest and daily balance.",
+    ),
+    "Psoriasis treatment evaluation": (
+        "Self-care & routine check-in",
+        "Reviewing weekly self-care and stress management habits.",
+    ),
+    "Consultation for General consultation": (
+        "General counselling session",
+        "Confidential student counselling session.",
+    ),
+    "Consultation for Book appointment (Cardiology)": (
+        "Scheduled counselling session",
+        "Scheduled student counselling session.",
+    ),
 }
 
 LEGACY_APPOINTMENT_TITLES = {
     "Wound healing check D+10": "Exam stress follow-up session",
     "Control echocardiography": "Weekly wellness check-in",
+    "Dermatology photo review": "Counselling follow-up",
     "Mole dermoscopy": "Campus Counselling Room check-in",
     "Prescription renewal teleconsultation": "Sleep & focus check-in",
     "First patient contact": "Initial support check-in",
@@ -92,6 +134,8 @@ LEGACY_APPOINTMENT_TITLES = {
     "In-office follow-up consultation": "In-person counselling check-in",
     "Flu follow-up teleconsultation": "Academic balance follow-up",
     "Lab results review": "Progress check-in",
+    "Back pain teleconsultation": "Wellbeing video check-in",
+    "Blood pressure review": "Stress management check-in",
 }
 
 LEGACY_SAMPLE_PRACTITIONERS = {
@@ -127,14 +171,12 @@ SUKOON_DEFAULT_REASONS = [
         "duration": 30,
         "assignment_method": "appointment",
         "skip_doctor_selection": False,
-        "uses_queue": False,
     },
     {
         "name": "Chat session",
         "duration": 30,
         "assignment_method": "appointment",
         "skip_doctor_selection": False,
-        "uses_queue": False,
     },
 ]
 
@@ -148,20 +190,51 @@ class Command(BaseCommand):
             default=os.getenv("TENANT_SCHEMA", ""),
             help="Tenant schema name (defaults to TENANT_SCHEMA env var or first tenant).",
         )
+        parser.add_argument(
+            "--all-tenants",
+            action="store_true",
+            help="Align counselling data in all tenant schemas. Apply runtime URLs and credentials only to the selected schema.",
+        )
+
+        parser.add_argument(
+            "--data-only",
+            action="store_true",
+            help="Align counselling data and student sign-in without changing existing runtime URLs or providers.",
+        )
+        parser.add_argument(
+            "--check-livekit",
+            action="store_true",
+            help="Verify the configured URL and credentials with the LiveKit room API.",
+        )
 
     def handle(self, *args, **options):
+        if options["data_only"] and options["check_livekit"]:
+            raise CommandError("Use --check-livekit during a runtime sync without --data-only.")
         schema = self._resolve_schema(options["schema"])
         if not schema:
-            self.stdout.write(self.style.WARNING("No tenant schema found; skipping sync_sukoon."))
-            return
+            raise CommandError("No tenant schema found. Run bootstrap_tenant first.")
 
-        with schema_context(schema):
-            self._sync_livekit()
-            self._sync_constance()
-            self._sync_email_provider()
-            self._cleanup_and_seed_counselling_data()
-
-        self.stdout.write(self.style.SUCCESS(f"Sukoon runtime sync complete for schema '{schema}'."))
+        schemas = (
+            Tenant.objects.exclude(schema_name="public")
+            .order_by("id")
+            .values_list("schema_name", flat=True)
+            if options["all_tenants"]
+            else (schema,)
+        )
+        for tenant_schema in schemas:
+            with schema_context(tenant_schema), transaction.atomic():
+                if tenant_schema == schema and not options["data_only"]:
+                    self._sync_livekit(check=options["check_livekit"])
+                    self._sync_constance()
+                    self._sync_email_provider()
+                config.enable_patient_password_login = False
+                config.enable_registration = False
+                config.public_organisations = False
+                config.campus_booking_only = True
+                self._cleanup_and_seed_counselling_data()
+            self.stdout.write(
+                self.style.SUCCESS(f"Sukoon sync complete for schema '{tenant_schema}'.")
+            )
 
     def _resolve_schema(self, requested: str) -> str:
         if requested:
@@ -171,14 +244,25 @@ class Command(BaseCommand):
         tenant = Tenant.objects.exclude(schema_name="public").order_by("id").first()
         return tenant.schema_name if tenant else ""
 
-    def _sync_livekit(self):
+    def _sync_livekit(self, *, check):
         url = (os.getenv("LIVEKIT_URL") or "").strip()
         api_key = (os.getenv("LIVEKIT_API_KEY") or "").strip()
         api_secret = (os.getenv("LIVEKIT_API_SECRET") or "").strip()
 
         if not (url and api_key and api_secret):
+            if check or any((url, api_key, api_secret)):
+                raise CommandError("Set LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET together.")
             self.stdout.write("LIVEKIT_URL/API_KEY/API_SECRET incomplete; skipping LiveKit server sync.")
             return
+
+        if check:
+            candidate = Server(type="livekit", url=url, api_token=api_key, api_secret=api_secret)
+            try:
+                candidate.instance.test_connection()
+            except Exception as error:
+                raise CommandError(
+                    f"LiveKit room API rejected the connection at {candidate.api_url} ({type(error).__name__})."
+                ) from error
 
         server = Server.objects.filter(type="livekit", url=url).first()
         if server is None:
@@ -225,7 +309,7 @@ class Command(BaseCommand):
         patient_url = (os.getenv("PATIENT_BASE_URL") or "").strip()
         practitioner_url = (os.getenv("PRACTITIONER_BASE_URL") or "").strip()
 
-        if tenant_name and config.site_name in ("HCW@Home", ""):
+        if tenant_name:
             config.site_name = tenant_name
         if patient_url:
             config.patient_base_url = patient_url
@@ -318,19 +402,9 @@ class Command(BaseCommand):
             legacy_queues.delete()
             self.stdout.write("Consolidated legacy medical queues into NIT Srinagar Counselling Team.")
 
-        # Remove medical specialities and unlink from reasons/users
-        Reason.objects.exclude(speciality__isnull=True).update(speciality=None)
         legacy_specs = Speciality.objects.filter(name__in=LEGACY_MEDICAL_NAMES)
-        if legacy_specs.exists():
-            for spec in legacy_specs:
-                spec.user_set.clear()
-            deleted_specs, _ = legacy_specs.delete()
-            self.stdout.write(f"Removed {deleted_specs} legacy medical speciality records.")
-
-        # Remove legacy medical sample reasons
-        deleted_reasons, _ = Reason.objects.filter(name__in=LEGACY_MEDICAL_REASONS).delete()
-        if deleted_reasons:
-            self.stdout.write(f"Removed {deleted_reasons} legacy medical session reasons.")
+        Reason.objects.filter(speciality__in=legacy_specs).update(speciality=None)
+        legacy_specs.delete()
 
         # Replace sample medical consultation/appointment titles from TestData.json
         for old_title, (new_title, new_desc) in LEGACY_CONSULTATION_TITLES.items():
@@ -341,36 +415,45 @@ class Command(BaseCommand):
         for old_title, new_title in LEGACY_APPOINTMENT_TITLES.items():
             Appointment.objects.filter(title=old_title).update(title=new_title)
 
-        # Ensure only the two simple session types ("Call session", "Chat session") are active.
-        canonical_names = [item["name"] for item in SUKOON_DEFAULT_REASONS]
+        # Keep one bookable row per session type, preserving historical reason references.
+        canonical_ids = []
         for item in SUKOON_DEFAULT_REASONS:
-            Reason.objects.update_or_create(
-                name=item["name"],
-                defaults={
-                    "duration": item["duration"],
-                    "assignment_method": item["assignment_method"],
-                    "skip_doctor_selection": item["skip_doctor_selection"],
-                    "queue_assignee": team_queue if item["uses_queue"] else None,
-                    "speciality": None,
-                    "is_active": True,
-                },
-            )
+            name = item["name"]
+            matching_names = Q(name__iexact=name)
+            for language in settings.MODELTRANSLATION_LANGUAGES:
+                matching_names |= Q(**{f"name_{language}__iexact": name})
+            reason = Reason.objects.filter(matching_names).order_by("pk").first() or Reason()
+            reason.name = name
+            for language in settings.MODELTRANSLATION_LANGUAGES:
+                setattr(reason, f"name_{language}", name)
+            reason.duration = item["duration"]
+            reason.assignment_method = item["assignment_method"]
+            reason.skip_doctor_selection = item["skip_doctor_selection"]
+            reason.queue_assignee = None
+            reason.user_assignee = None
+            reason.speciality = None
+            reason.is_active = True
+            reason.save()
+            canonical_ids.append(reason.pk)
 
-        deactivated_reasons = 0
-        removed_extra_reasons = 0
-        for extra_reason in Reason.objects.exclude(name__in=canonical_names):
-            try:
-                extra_reason.delete()
-                removed_extra_reasons += 1
-            except ProtectedError:
-                if extra_reason.is_active:
-                    extra_reason.is_active = False
-                    extra_reason.save(update_fields=["is_active"])
-                    deactivated_reasons += 1
-        if removed_extra_reasons or deactivated_reasons:
-            self.stdout.write(
-                f"Simplified reasons: removed {removed_extra_reasons}, deactivated {deactivated_reasons}."
-            )
+        legacy_names = {name.casefold() for name in LEGACY_MEDICAL_REASONS}
+        for extra_reason in Reason.objects.exclude(pk__in=canonical_ids):
+            names = [
+                extra_reason.name,
+                *(getattr(extra_reason, f"name_{lang}") for lang in settings.MODELTRANSLATION_LANGUAGES),
+            ]
+            if any(name and name.casefold() in legacy_names for name in names):
+                try:
+                    with transaction.atomic():
+                        extra_reason.delete()
+                    continue
+                except ProtectedError:
+                    for language in settings.MODELTRANSLATION_LANGUAGES:
+                        setattr(extra_reason, f"name_{language}", "Archived counselling session")
+                    extra_reason.name = "Archived counselling session"
+                    extra_reason.queue_assignee = None
+            extra_reason.is_active = False
+            extra_reason.save()
 
         # Ensure at least baseline weekday slots exist if none are configured yet
         if not BookingSlot.objects.exists():

@@ -74,7 +74,6 @@ import { getErrorMessage } from '../../../../core/utils/error-helper';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { AppointmentFormModal } from './appointment-form-modal/appointment-form-modal';
 import { ReminderFormModal } from '../../../../shared/components/reminder-form-modal/reminder-form-modal';
-import { ReminderCard } from '../../../../shared/components/reminder-card/reminder-card';
 import { ContactPicker } from '../../../../shared/components/contact-picker/contact-picker';
 import { ContactSelection } from '../../../../shared/models/contact-picker';
 import { Reminder } from '../../../../core/models/reminder';
@@ -1522,7 +1521,7 @@ export class ConsultationDetail implements OnInit, OnDestroy {
 
     // Build custom fields form controls
     if (!this.editForm.get('custom_fields')) {
-      const group: Record<string, any> = {};
+      const group: Record<string, [string]> = {};
       this.customFields().forEach(field => {
         group[field.id.toString()] = [''];
       });
@@ -1604,7 +1603,7 @@ export class ConsultationDetail implements OnInit, OnDestroy {
     const customFieldsPayload = cfGroup
       ? Object.entries(cfGroup.value)
           .filter(
-            ([_, value]) =>
+            ([, value]) =>
               value !== '' && value !== null && value !== undefined
           )
           .map(([fieldId, value]) => ({

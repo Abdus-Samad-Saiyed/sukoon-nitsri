@@ -4,7 +4,6 @@ import { Observable, BehaviorSubject, tap, of, shareReplay, finalize } from 'rxj
 import {
   IUser,
   ILanguage,
-  ISpeciality,
   IUserUpdateRequest,
   IDavAppPassword,
 } from '../../modules/user/models/user';

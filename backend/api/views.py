@@ -16,6 +16,7 @@ from consultations.models import (
     Type,
 )
 from consultations.utils import (
+    campus_booking_reasons,
     get_booking_lead_minutes,
     purge_anonymous_user_data,
     send_priority_queue_prompt,
@@ -491,17 +492,18 @@ class AnonymousSessionView(APIView):
 
     @staticmethod
     def _resolve_reason(reason_id, mode=""):
+        eligible = campus_booking_reasons(Reason.objects.filter(is_active=True))
         if reason_id not in (None, ""):
             try:
-                return Reason.objects.get(pk=int(reason_id), is_active=True)
+                return eligible.get(pk=int(reason_id))
             except (ValueError, TypeError, Reason.DoesNotExist):
                 return None
 
         target_name = "Call session" if mode == "call" else "Chat session"
-        reason = Reason.objects.filter(is_active=True, name__iexact=target_name).order_by("id").first()
+        reason = eligible.filter(name__iexact=target_name).order_by("id").first()
         if reason:
             return reason
-        return Reason.objects.filter(is_active=True).order_by("id").first()
+        return eligible.order_by("id").first()
 
     @staticmethod
     def _parse_expected_at(raw_value):

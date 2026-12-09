@@ -85,7 +85,7 @@ export class UserProfile implements OnInit, OnDestroy {
   isLoadingUser = signal(false);
   isSaving = signal(false);
   isUploadingAvatar = signal(false);
-  customFields = signal<any[]>([]);
+  customFields = signal<ReturnType<UserProfile['profileFields']>>([]);
   customFieldValues: Record<number, string> = {};
 
   encryptionEnabled = signal(false);
@@ -313,8 +313,8 @@ export class UserProfile implements OnInit, OnDestroy {
       });
   }
 
-  private populateCustomFields(user: IUser): void {
-    const fields = (user.custom_fields ?? []).map(cf => ({
+  private profileFields(user: IUser) {
+    return (user.custom_fields ?? []).map(cf => ({
       id: cf.field,
       name: cf.field_name,
       field_type: cf.field_type,
@@ -323,6 +323,10 @@ export class UserProfile implements OnInit, OnDestroy {
       is_public: cf.is_public,
       value: cf.value,
     }));
+  }
+
+  private populateCustomFields(user: IUser): void {
+    const fields = this.profileFields(user);
     this.customFields.set(fields);
     this.customFieldValues = {};
     fields.forEach(f => {
@@ -786,7 +790,7 @@ export class UserProfile implements OnInit, OnDestroy {
       source.connect(this.analyserNode);
 
       this.visualizeAudio();
-    } catch (error) {
+    } catch {
       this.toasterService.show(
         'error',
         this.t.instant('configuration.audioError'),
@@ -871,7 +875,7 @@ export class UserProfile implements OnInit, OnDestroy {
           );
           this.speakerStatus.set('error');
         });
-    } catch (error) {
+    } catch {
       this.toasterService.show(
         'error',
         this.t.instant('configuration.speakerError'),

@@ -369,25 +369,19 @@ export class PipWrapper {
     } else if (this.mode === 'resize') {
       let newW = this.initialW;
       let newH = this.initialH;
-      let newX = this.initialX;
-      let newY = this.initialY;
 
       switch (this.resizeCorner) {
         case 'top-left':
           newW = this.initialW - deltaX;
           newH = this.initialH - deltaY;
-          newX = this.initialX + deltaX;
-          newY = this.initialY + deltaY;
           break;
         case 'top-right':
           newW = this.initialW + deltaX;
           newH = this.initialH - deltaY;
-          newY = this.initialY + deltaY;
           break;
         case 'bottom-left':
           newW = this.initialW - deltaX;
           newH = this.initialH + deltaY;
-          newX = this.initialX + deltaX;
           break;
         case 'bottom-right':
           newW = this.initialW + deltaX;

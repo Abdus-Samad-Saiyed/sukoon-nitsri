@@ -23,6 +23,8 @@ import { Svg } from '../../ui-components/svg/svg';
 import { Loader } from '../loader/loader';
 import { TypographyTypeEnum } from '../../constants/typography';
 
+let nextSearchInputId = 0;
+
 @Component({
   selector: 'app-user-search-select',
   templateUrl: './user-search-select.html',
@@ -76,8 +78,10 @@ export class UserSearchSelect
   private userService = inject(UserService);
   private hostRef = inject<ElementRef<HTMLElement>>(ElementRef);
 
-  onChange: (value: number | null) => void = () => {};
-  onTouched: () => void = () => {};
+  readonly searchInputId = 'user-search-' + nextSearchInputId++;
+
+  onChange: (value: number | null) => void = () => undefined;
+  onTouched: () => void = () => undefined;
 
   constructor() {
     effect(() => {

@@ -1,6 +1,10 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
-export function getErrorMessage(error: HttpErrorResponse): string {
+export function getErrorMessage(error: unknown): string {
+  if (!(error instanceof HttpErrorResponse)) {
+    return error instanceof Error ? error.message : 'Request failed';
+  }
+
   if (error.error?.detail) {
     return error.error.detail;
   }

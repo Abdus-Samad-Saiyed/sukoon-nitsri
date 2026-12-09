@@ -4,14 +4,17 @@ from consultations.models import (
     Appointment,
     BookingSlot,
     Consultation,
+    Message,
     Participant,
     Queue,
     QueueMembership,
     Reason,
+    Request,
 )
 from constance.test import override_config
 from core.authentication import TenantRefreshToken
 from django.core.cache import cache
+from django.core.management import call_command
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -137,7 +140,12 @@ class AnonymousSessionViewTests(TenantTestCase):
         )
         self.assertEqual(pdf_resp.status_code, 403)
 
-        # Closing an anonymous session completely erases all traces (consultation, appointment, user)
+        message = Message.objects.create(
+            consultation=consultation,
+            created_by=anon_user,
+            content="Disposable anonymous chat message",
+        )
+        # Closing the session erases the chat, booking and temporary account.
         close_resp = self.client.post(
             f"/api/consultations/{consultation.pk}/close/",
             HTTP_AUTHORIZATION=f"Bearer {c1_token}",
@@ -147,6 +155,7 @@ class AnonymousSessionViewTests(TenantTestCase):
         self.assertFalse(Consultation.objects.filter(pk=payload["consultation_id"]).exists())
         self.assertFalse(Appointment.objects.filter(pk=payload["appointment_id"]).exists())
         self.assertFalse(User.objects.filter(pk=payload["user_id"]).exists())
+        self.assertFalse(Message.objects.filter(pk=message.pk).exists())
 
     def test_booking_lead_time_blocks_current_slot_outside_testing(self):
         soon_iso = (timezone.now() + timedelta(minutes=10)).isoformat()
@@ -187,6 +196,98 @@ class AnonymousSessionViewTests(TenantTestCase):
     @override_config(anonymous_booking_enabled=False, public_organisations=False)
     def test_anonymous_booking_discovery_must_be_enabled(self):
         self.assertEqual(self.client.get("/api/reasons/?anonymous=1").status_code, 401)
+
+    @override_config(anonymous_booking_enabled=False, public_organisations=True)
+    def test_anonymous_booking_discovery_does_not_leak_via_public_organisations(self):
+        self.assertEqual(self.client.get("/api/reasons/?anonymous=1").status_code, 401)
+        self.assertEqual(
+            self.client.get(f"/api/reasons/{self.chat_reason.pk}/slots/?anonymous=1").status_code,
+            401,
+        )
+
+    @override_config(campus_booking_only=True)
+    def test_signed_in_student_cannot_discover_or_book_extra_reason(self):
+        student = User.objects.create(
+            email="signed-in-student@nitsri.ac.in",
+            is_active=True,
+        )
+        extra = Reason.objects.create(
+            name="Extra test session",
+            duration=30,
+            assignment_method="appointment",
+        )
+        token = str(TenantRefreshToken.for_user(student).access_token)
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {token}"}
+        listed = self.client.get("/api/reasons/", **auth)
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual({item["name"] for item in listed.json()}, {"Call session", "Chat session"})
+        self.assertEqual(self.client.get(f"/api/reasons/{extra.pk}/slots/", **auth).status_code, 404)
+        attempt = self.client.post(
+            "/api/requests/",
+            data={
+                "reason_id": extra.pk,
+                "expected_with_id": self.counsellor.pk,
+                "expected_at": (timezone.now() + timedelta(hours=2)).isoformat(),
+            },
+            content_type="application/json",
+            **auth,
+        )
+        self.assertEqual(attempt.status_code, 400)
+
+    def test_anonymous_session_rejects_non_anonymous_reason(self):
+        medical_reason = Reason.objects.create(
+            name="Prescription renewal",
+            duration=15,
+            assignment_method="appointment",
+            skip_doctor_selection=False,
+            is_active=True,
+        )
+        slot_iso = (timezone.now() + timedelta(hours=2)).isoformat()
+        resp = self.client.post(
+            reverse("anonymous_session"),
+            data={
+                "reason_id": medical_reason.id,
+                "expected_with_id": self.counsellor.id,
+                "expected_at": slot_iso,
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 400)
+
+    def test_sync_sukoon_cleans_protected_medical_reasons_and_appointments(self):
+        general = Reason.objects.create(
+            name="General consultation",
+            duration=30,
+            assignment_method="queue",
+            is_active=True,
+        )
+        Reason.objects.create(
+            name="Book appointment (Cardiology)",
+            duration=30,
+            assignment_method="appointment",
+            is_active=True,
+        )
+        student = User.objects.create(
+            email="student-test@nitsri.ac.in",
+            first_name="Student",
+            last_name="Test",
+            is_practitioner=False,
+            is_active=True,
+        )
+        Request.objects.create(
+            created_by=student,
+            beneficiary=student,
+            reason=general,
+        )
+
+        call_command("sync_sukoon", schema=self.tenant.schema_name)
+
+        active_names = set(Reason.objects.filter(is_active=True).values_list("name", flat=True))
+        self.assertEqual(active_names, {"Call session", "Chat session"})
+        self.assertFalse(Reason.objects.filter(name="Book appointment (Cardiology)").exists())
+        general.refresh_from_db()
+        self.assertFalse(general.is_active)
+        self.assertEqual(general.name, "Archived counselling session")
 
     def test_scheduled_anonymous_session_rejects_past_slot(self):
         past_iso = (timezone.now() - timedelta(hours=2)).isoformat()

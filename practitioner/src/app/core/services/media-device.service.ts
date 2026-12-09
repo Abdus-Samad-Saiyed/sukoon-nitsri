@@ -146,7 +146,7 @@ export class MediaDeviceService implements OnDestroy {
     try {
       this.audioContext = new AudioContext();
       if (this.audioContext.state === 'suspended') {
-        void this.audioContext.resume().catch(() => {});
+        void this.audioContext.resume().catch(() => undefined);
       }
       const source = this.audioContext.createMediaStreamSource(this.audioMonitorStream);
       this.analyserNode = this.audioContext.createAnalyser();
@@ -163,8 +163,8 @@ export class MediaDeviceService implements OnDestroy {
     const data = new Uint8Array(this.analyserNode.frequencyBinCount);
     this.analyserNode.getByteFrequencyData(data);
     let sum = 0;
-    for (let i = 0; i < data.length; i++) {
-      sum += data[i];
+    for (const level of data) {
+      sum += level;
     }
     const average = sum / data.length / 255;
     this.audioLevelSubject.next(average);
@@ -189,7 +189,7 @@ export class MediaDeviceService implements OnDestroy {
       const ctx = this.audioContext;
       this.audioContext = null;
       if (ctx.state !== 'closed') {
-        await ctx.close().catch(() => {});
+        await ctx.close().catch(() => undefined);
       }
     }
     this.audioLevelSubject.next(0);

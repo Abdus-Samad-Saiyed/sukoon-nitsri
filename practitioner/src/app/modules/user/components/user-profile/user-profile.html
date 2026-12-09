@@ -23,7 +23,10 @@
             accept="image/*"
             class="file-input-hidden"
             (change)="onAvatarFileSelected($event)" />
-          <div class="user-avatar" (click)="openAvatarFilePicker()">
+          <div class="user-avatar" role="button" tabindex="0" [attr.aria-label]="'userProfile.changePhoto' | translate"
+      (keydown.enter)="$event.target === $event.currentTarget && (openAvatarFilePicker())"
+      (keydown.space)="$event.target === $event.currentTarget && $event.preventDefault(); $event.target === $event.currentTarget && (openAvatarFilePicker())"
+      (click)="openAvatarFilePicker()">
             @if (isUploadingAvatar()) {
             <div class="avatar-loading">
               <span class="avatar-spinner"></span>
@@ -56,10 +59,10 @@
           </h3>
           <div class="form-grid">
             <div class="form-group">
-              <label class="form-label"
+              <label class="form-label" for="profile-first-name"
                 >{{ 'userProfile.firstName' | translate }}</label
               >
-              <input
+              <input id="profile-first-name"
                 type="text"
                 class="form-input readonly"
                 formControlName="first_name"
@@ -67,10 +70,10 @@
             </div>
 
             <div class="form-group">
-              <label class="form-label"
+              <label class="form-label" for="profile-last-name"
                 >{{ 'userProfile.lastName' | translate }}</label
               >
-              <input
+              <input id="profile-last-name"
                 type="text"
                 class="form-input readonly"
                 formControlName="last_name"
@@ -78,10 +81,10 @@
             </div>
 
             <div class="form-group">
-              <label class="form-label"
+              <label class="form-label" for="profile-email"
                 >{{ 'userProfile.emailAddress' | translate }}</label
               >
-              <input
+              <input id="profile-email"
                 type="email"
                 class="form-input readonly"
                 formControlName="email"
@@ -90,7 +93,7 @@
 
             @for (field of customFields(); track field.id) {
               <div class="form-group" [class.full-width]="field.field_type === 'long_text'">
-                <label class="form-label">
+                <label class="form-label" [for]="'profile-field-' + field.id">
                   {{ field.name }}
                   @if (field.required) { <span class="required">*</span> }
                   @if (field.is_public) {
@@ -102,9 +105,9 @@
                   }
                 </label>
                 @if (field.field_type === 'long_text') {
-                  <textarea class="form-input" [(ngModel)]="customFieldValues[field.id]" [ngModelOptions]="{standalone: true}" rows="3"></textarea>
+                  <textarea [id]="'profile-field-' + field.id" class="form-input" [(ngModel)]="customFieldValues[field.id]" [ngModelOptions]="{standalone: true}" rows="3"></textarea>
                 } @else if (field.field_type === 'list' && field.options) {
-                  <select class="form-input" [(ngModel)]="customFieldValues[field.id]" [ngModelOptions]="{standalone: true}">
+                  <select [id]="'profile-field-' + field.id" class="form-input" [(ngModel)]="customFieldValues[field.id]" [ngModelOptions]="{standalone: true}">
                     <option value="">—</option>
                     @for (opt of field.options; track opt) {
                       <option [value]="opt">{{ opt }}</option>
@@ -112,6 +115,7 @@
                   </select>
                 } @else {
                   <input
+                    [id]="'profile-field-' + field.id"
                     class="form-input"
                     [(ngModel)]="customFieldValues[field.id]"
                     [ngModelOptions]="{standalone: true}"
@@ -128,10 +132,10 @@
           </h3>
           <div class="form-grid">
             <div class="form-group">
-              <label class="form-label"
+              <label class="form-label" for="profile-phone"
                 >{{ 'userProfile.mobilePhone' | translate }}</label
               >
-              <input
+              <input id="profile-phone"
                 type="tel"
                 class="form-input"
                 [class.invalid]="profileForm.get('mobile_phone_number')?.errors && profileForm.get('mobile_phone_number')?.touched"
@@ -143,11 +147,9 @@
             </div>
 
             <div class="form-group">
-              <label class="form-label"
-                >{{ 'userProfile.preferredCommunication' | translate }}
-                <span class="required">*</span></label
-              >
+
               <app-select
+                [label]="'userProfile.preferredCommunication' | translate" [required]="true"
                 formControlName="communication_method"
                 [options]="communicationMethods"
                 [invalid]="(profileForm.get('communication_method')?.invalid && profileForm.get('communication_method')?.touched) || false"
@@ -165,10 +167,9 @@
           <div class="form-grid">
             @if (preferredLanguageOptions().length > 1) {
             <div class="form-group">
-              <label class="form-label"
-                >{{ 'userProfile.preferredLanguage' | translate }}</label
-              >
+
               <app-select
+                [label]="'userProfile.preferredLanguage' | translate"
                 formControlName="preferred_language"
                 [options]="preferredLanguageOptions()"
                 [placeholder]="'userProfile.selectPreferredLanguage' | translate">
@@ -178,10 +179,9 @@
 
             @if (languageOptions().length > 1) {
             <div class="form-group full-width">
-              <label class="form-label"
-                >{{ 'userProfile.availableLanguages' | translate }}</label
-              >
+
               <app-select
+                [label]="'userProfile.availableLanguages' | translate"
                 formControlName="language_ids"
                 [options]="languageOptions()"
                 [placeholder]="'userProfile.selectLanguages' | translate"
@@ -213,8 +213,8 @@
           }
           @if (encryptionShowLoadForm()) {
             <div class="form-group">
-              <label class="form-label">{{ 'userProfile.encryptionPassphrase' | translate }}</label>
-              <input type="password" class="form-input" [(ngModel)]="encryptionLoadPassphrase" [ngModelOptions]="{standalone: true}" autocomplete="off" />
+              <label class="form-label" for="profile-passphrase">{{ 'userProfile.encryptionPassphrase' | translate }}</label>
+              <input id="profile-passphrase" type="password" class="form-input" [(ngModel)]="encryptionLoadPassphrase" [ngModelOptions]="{standalone: true}" autocomplete="off" />
             </div>
             <button type="button" class="btn-save" (click)="onEncryptionLoadKey()">
               {{ 'userProfile.encryptionConfirm' | translate }}
@@ -244,16 +244,16 @@
 
           @if (encryptionShowChangeForm()) {
             <div class="form-group">
-              <label class="form-label">{{ 'userProfile.encryptionOldPassphrase' | translate }}</label>
-              <input type="password" class="form-input" [(ngModel)]="encryptionOldPassphrase" [ngModelOptions]="{standalone: true}" autocomplete="off" />
+              <label class="form-label" for="profile-old-passphrase">{{ 'userProfile.encryptionOldPassphrase' | translate }}</label>
+              <input id="profile-old-passphrase" type="password" class="form-input" [(ngModel)]="encryptionOldPassphrase" [ngModelOptions]="{standalone: true}" autocomplete="off" />
             </div>
             <div class="form-group">
-              <label class="form-label">{{ 'userProfile.encryptionNewPassphrase' | translate }}</label>
-              <input type="password" class="form-input" [(ngModel)]="encryptionNewPassphrase" [ngModelOptions]="{standalone: true}" autocomplete="off" />
+              <label class="form-label" for="profile-new-passphrase">{{ 'userProfile.encryptionNewPassphrase' | translate }}</label>
+              <input id="profile-new-passphrase" type="password" class="form-input" [(ngModel)]="encryptionNewPassphrase" [ngModelOptions]="{standalone: true}" autocomplete="off" />
             </div>
             <div class="form-group">
-              <label class="form-label">{{ 'userProfile.encryptionConfirmPassphrase' | translate }}</label>
-              <input type="password" class="form-input" [(ngModel)]="encryptionConfirmPassphrase" [ngModelOptions]="{standalone: true}" autocomplete="off" />
+              <label class="form-label" for="profile-confirm-passphrase">{{ 'userProfile.encryptionConfirmPassphrase' | translate }}</label>
+              <input id="profile-confirm-passphrase" type="password" class="form-input" [(ngModel)]="encryptionConfirmPassphrase" [ngModelOptions]="{standalone: true}" autocomplete="off" />
             </div>
             <button type="button" class="btn-save" (click)="onEncryptionChangePassphrase()">
               {{ 'userProfile.encryptionConfirm' | translate }}

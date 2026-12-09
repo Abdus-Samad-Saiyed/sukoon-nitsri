@@ -2,7 +2,7 @@
 {
   "model": "auth.group",
   "fields": {
-    "name": "Doctor",
+    "name": "Counsellor",
     "permissions": [
       [
         "add_appointment",

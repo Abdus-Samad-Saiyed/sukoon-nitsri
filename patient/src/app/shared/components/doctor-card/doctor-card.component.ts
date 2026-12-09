@@ -41,6 +41,6 @@ export class DoctorCardComponent {
   }
 
   getSpecialties(): string {
-    return this.doctor.specialities?.map(s => s.name).join(', ') || 'General Practitioner';
+    return this.doctor.specialities?.map(s => s.name).join(', ') || 'Campus Counsellor';
   }
 }

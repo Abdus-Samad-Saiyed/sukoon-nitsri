@@ -5,8 +5,9 @@ set -euo pipefail
 # Example crontab entry (02:30 IST / 21:00 UTC):
 #   0 21 * * * /opt/sukoon/deploy/scripts/backup-db.sh >> /var/log/sukoon-backup.log 2>&1
 
-REPO_DIR="${REPO_DIR:-/opt/sukoon}"
-BACKUP_DIR="${BACKUP_DIR:-/opt/sukoon/data/backups}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+REPO_DIR="${REPO_DIR:-$(cd "${SCRIPT_DIR}/../.." && pwd)}"
+BACKUP_DIR="${BACKUP_DIR:-${REPO_DIR}/data/backups}"
 RETENTION_DAYS="${RETENTION_DAYS:-7}"
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 

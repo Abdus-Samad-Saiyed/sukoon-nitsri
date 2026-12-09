@@ -13,7 +13,7 @@ import {
   FormGroup,
   FormsModule,
   ReactiveFormsModule,
-  Validators,
+  Validators, ValidatorFn,
 } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { Observable, Subject, takeUntil, debounceTime, distinctUntilChanged, firstValueFrom, map } from 'rxjs';
@@ -373,7 +373,7 @@ export class ConsultationForm implements OnInit, OnDestroy {
           this.customFields.set(fields);
           const customFieldsGroup = this.consultationForm.get('custom_fields') as FormGroup;
           if (!customFieldsGroup) {
-            const group: Record<string, any> = {};
+            const group: Record<string, [string, ValidatorFn | ValidatorFn[]]> = {};
             fields.forEach(field => {
               group[field.id.toString()] = ['', field.required ? Validators.required : []];
             });
@@ -911,8 +911,7 @@ export class ConsultationForm implements OnInit, OnDestroy {
   isStepValid(step: number): boolean {
     switch (step) {
       case 0:
-        const titleControl = this.consultationForm.get('title');
-        return titleControl?.valid ?? false;
+        return this.consultationForm.get('title')?.valid ?? false;
       case 1:
         return true;
       case 2:
@@ -988,7 +987,7 @@ export class ConsultationForm implements OnInit, OnDestroy {
     if (!cfGroup) return [];
     const values = cfGroup.value;
     return Object.entries(values)
-      .filter(([_, value]) => value !== '' && value !== null && value !== undefined)
+      .filter(([, value]) => value !== '' && value !== null && value !== undefined)
       .map(([fieldId, value]) => ({
         field: parseInt(fieldId, 10),
         value: value as string | null,

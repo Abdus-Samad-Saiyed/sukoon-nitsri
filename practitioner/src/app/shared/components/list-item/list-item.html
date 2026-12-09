@@ -5,7 +5,10 @@
   [class.variant-past]="variant === 'past'"
   [class.variant-overdue]="variant === 'overdue'"
   [class.variant-temporary]="variant === 'temporary'"
-  (click)="onClick()">
+  [attr.role]="clickable ? 'button' : null" [attr.tabindex]="clickable ? 0 : null"
+      (keydown.enter)="$event.target === $event.currentTarget && clickable && (onClick())"
+      (keydown.space)="$event.target === $event.currentTarget && clickable && $event.preventDefault(); $event.target === $event.currentTarget && clickable && (onClick())"
+      (click)="onClick()">
 
   <div class="item-avatar" [ngClass]="variant">
     @if (avatarImage) {

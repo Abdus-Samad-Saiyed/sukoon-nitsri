@@ -113,9 +113,7 @@ jobs:
       - name: Build
         run: yarn build
 
-      # Practitioner lint has an existing backlog, tracked in the audit handoff.
       - name: Lint
-        if: matrix.project == 'patient'
         run: yarn lint
 
       - name: Test

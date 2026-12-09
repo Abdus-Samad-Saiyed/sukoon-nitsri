@@ -61,8 +61,7 @@
             color="var(--slate-500)">
             {{ 'verifyInvite.didntReceive' | translate }}
           </app-typography>
-          <span
-            class="resend-link"
+          <button type="button" class="resend-link" [disabled]="isResending || resendCountdown.running"
             [class.disabled]="isResending || resendCountdown.running"
             (click)="resendVerificationCode()">
             @if (isResending) {
@@ -72,7 +71,7 @@
             } @else {
               {{ 'verifyInvite.resendCode' | translate }}
             }
-          </span>
+          </button>
         </div>
 
         <div class="login-link">
@@ -81,7 +80,7 @@
             color="var(--slate-500)">
             {{ 'verifyInvite.havingTrouble' | translate }}
           </app-typography>
-          <span class="action-link" (click)="goToLogin()">{{ 'verifyInvite.signInManually' | translate }}</span>
+          <button type="button" class="action-link" (click)="goToLogin()">{{ 'verifyInvite.signInManually' | translate }}</button>
         </div>
       </div>
     } @else if (errorMessage) {

@@ -13,7 +13,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 })
 export class ToasterComponent {
   @Input() toast!: IToast;
-  @Output() close = new EventEmitter<string>();
+  @Output() dismissed = new EventEmitter<string>();
 
   protected readonly ButtonStyleEnum = ButtonStyleEnum;
   protected readonly ButtonSizeEnum = ButtonSizeEnum;
@@ -21,6 +21,6 @@ export class ToasterComponent {
   traceExpanded = false;
 
   onClose(): void {
-    this.close.emit(this.toast.id);
+    this.dismissed.emit(this.toast.id);
   }
 }

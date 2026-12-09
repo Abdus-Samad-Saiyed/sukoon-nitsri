@@ -592,7 +592,7 @@ export class Appointments implements OnInit, OnDestroy, AfterViewInit {
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         // Persistence is best-effort; selection already applied in the UI.
-        error: () => {},
+        error: () => undefined,
       });
   }
 

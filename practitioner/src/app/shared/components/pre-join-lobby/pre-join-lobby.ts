@@ -47,7 +47,7 @@ import { TranslationService } from '../../../core/services/translation.service';
 })
 export class PreJoinLobby implements OnInit, OnDestroy {
   @Output() join = new EventEmitter<IPreJoinSettings>();
-  @Output() close = new EventEmitter<void>();
+  @Output() cancelled = new EventEmitter<void>();
   @ViewChild('videoPreview') videoPreviewRef!: ElementRef<HTMLVideoElement>;
 
   protected readonly TypographyTypeEnum = TypographyTypeEnum;
@@ -278,7 +278,7 @@ export class PreJoinLobby implements OnInit, OnDestroy {
   }
 
   onClose(): void {
-    this.close.emit();
+    this.cancelled.emit();
   }
 
   async onJoin(): Promise<void> {

@@ -4,6 +4,7 @@ from zoneinfo import available_timezones, ZoneInfo
 
 logger = logging.getLogger(__name__)
 
+from constance import config
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
@@ -34,6 +35,8 @@ from .models import (
     Request,
     Type,
 )
+
+from .utils import campus_booking_reasons
 
 User = get_user_model()
 
@@ -1575,9 +1578,12 @@ class RequestSerializer(CustomFieldsMixin, serializers.ModelSerializer):
         reason_id = validated_data.pop("reason_id")
         expected_with_id = validated_data.pop("expected_with_id", None)
 
+        user = self.context["request"].user
+        reasons = Reason.objects.filter(is_active=True)
+        if config.campus_booking_only and not user.is_practitioner:
+            reasons = campus_booking_reasons(reasons)
         try:
-            reason = Reason.objects.get(id=reason_id, is_active=True)
-            validated_data["reason"] = reason
+            validated_data["reason"] = reasons.get(id=reason_id)
         except Reason.DoesNotExist:
             raise serializers.ValidationError(
                 "This reason does not exist or is not active."
@@ -1589,12 +1595,10 @@ class RequestSerializer(CustomFieldsMixin, serializers.ModelSerializer):
                 validated_data["expected_with"] = expected_with
             except User.DoesNotExist:
                 raise serializers.ValidationError(
-                    "The specified doctor does not exist."
+                    "The selected counsellor does not exist."
                 )
 
-        user = self.context["request"].user
         validated_data["created_by"] = user
-
         return super().create(validated_data)
 
     def get_appointment(self, obj):

@@ -18,7 +18,14 @@
           "builder": "@angular/build:application",
           "options": {
             "allowedCommonJsDependencies": [
-              "google-libphonenumber"
+              "google-libphonenumber",
+              "mediasoup-client",
+              "debug",
+              "h264-profile-level-id",
+              "events-alias",
+              "fake-mediastreamtrack",
+              "awaitqueue",
+              "sdp-transform"
             ],
             "browser": "src/main.ts",
             "polyfills": [
@@ -43,12 +50,12 @@
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "1.5MB",
-                  "maximumError": "2MB"
+                  "maximumWarning": "2MB",
+                  "maximumError": "2.5MB"
                 },
                 {
                   "type": "anyComponentStyle",
-                  "maximumWarning": "18kB",
+                  "maximumWarning": "24kB",
                   "maximumError": "32kB"
                 }
               ],

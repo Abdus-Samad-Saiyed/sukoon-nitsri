@@ -56,8 +56,8 @@ export class ConsultationMapperService {
       const validLastName = (lastName && lastName !== 'string') ? lastName : '';
       
       const fullName = `${validFirstName} ${validLastName}`.trim();
-      return fullName || consultation.beneficiary.email || 'Unknown Patient';
+      return fullName || consultation.beneficiary.email || 'Unknown client';
     }
-    return 'Unknown Patient';
+    return 'Unknown client';
   }
 }

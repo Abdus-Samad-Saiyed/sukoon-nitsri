@@ -2,10 +2,12 @@
 // `ng build` replaces `environment.ts` with `environment.prod.ts`.
 // The list of file replacements can be found in `angular.json`.
 
+const apiHost = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+
 export const environment = {
   production: false,
-  apiUrl: 'http://localhost:8000/api',
-  wsUrl: 'ws://localhost:8000/ws',
+  apiUrl: `http://${apiHost}:8200/api`,
+  wsUrl: `ws://${apiHost}:8200/ws`,
   // Custom URL scheme registered by the native apps (matches AndroidManifest /
   // iOS). The store URLs and Android package come from the backend /config
   // (env-default, per-instance override), not from here.

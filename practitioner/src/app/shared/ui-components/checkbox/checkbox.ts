@@ -47,12 +47,10 @@ export class Checkbox {
     //
   };
 
-  @HostListener('click')
   toggle() {
     if (this.isDisabled) return;
     this.checked = !this.checked;
     this.onChange(this.checked);
-    this.onTouched();
   }
 
   @HostListener('mouseenter') onMouseEnter() {

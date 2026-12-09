@@ -9,6 +9,15 @@ from django.db.models import Q
 from django.utils import timezone
 
 
+def campus_booking_reasons(queryset):
+    return queryset.filter(
+        Q(name__iexact="Call session") | Q(name__iexact="Chat session"),
+        is_active=True,
+        assignment_method="appointment",
+        skip_doctor_selection=False,
+    )
+
+
 def appointment_active_cutoff():
     """Return the datetime before which an appointment *without an explicit end*
     is considered finished.

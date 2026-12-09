@@ -60,7 +60,7 @@ export class App implements OnInit, OnDestroy {
   private loadVapidKey(): void {
     this.authService.getOpenIDConfig()
       .pipe(takeUntil(this.destroy$))
-      .subscribe((config: any) => {
+      .subscribe(config => {
         if (config?.vapid_public_key) {
           this.pushNotificationService.setVapidPublicKey(config.vapid_public_key);
         }

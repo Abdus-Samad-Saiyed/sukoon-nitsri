@@ -89,10 +89,23 @@ let anonymous;
 let staff;
 try {
   await api('/api/health/', 200);
-  assert.equal((await api('/api/config/', 200)).anonymous_booking_enabled, true);
+  const config = await api('/api/config/', 200);
+  assert.equal(config.anonymous_booking_enabled, true);
+  assert.equal(config.enable_patient_password_login, false);
   await api('/api/reasons/', 401);
   const reasons = await api('/api/reasons/?anonymous=1', 200);
   assert.deepEqual(reasons.map(reason => reason.name).sort(), ['Call session', 'Chat session']);
+  for (const reason of reasons) {
+    const reasonPath = '/api/reasons/' + reason.id + '/';
+    const [counsellors, slots] = await Promise.all([
+      api(reasonPath + 'doctors/?anonymous=1', 200),
+      api(reasonPath + 'slots/?anonymous=1', 200),
+    ]);
+    assert(counsellors.length && slots.length, 'Counsellors and time slots are available');
+    for (const record of [...counsellors, ...slots]) {
+      assert(!Object.keys(record).some(key => key.includes('email')), 'Public booking responses exclude email');
+    }
+  }
   const login = email => ({ email, password, portal: 'practitioner' });
   await api('/api/auth/login/', 403, { body: login(student) });
   staff = await api('/api/auth/login/', 200, { body: login(counsellor) });
@@ -111,7 +124,11 @@ try {
     await page.locator('button[type=submit]').click();
     const loginResult = await loggedIn;
     assert.equal(loginResult.status(), 200, 'Counsellor web login');
-    await page.waitForURL('**/counsellor/app/dashboard');
+    await page.waitForURL(url => /\/counsellor\/(onboarding|app\/dashboard)$/.test(url.pathname));
+    if (new URL(page.url()).pathname.endsWith('/onboarding')) {
+      await page.locator('form.onboarding-form button[type=submit]').click();
+      await page.waitForURL('**/counsellor/app/dashboard');
+    }
     return { page, loginData: await loginResult.json() };
   }
 
@@ -130,6 +147,9 @@ try {
   const page = await browser.newPage({ timezoneId: 'Asia/Kolkata', locale: 'en-IN' });
   if (guest) await observeMedia(page);
   await page.goto(base);
+  for (const route of ['/student/', '/student/anonymous', '/counsellor/', '/en/admin/']) {
+    assert.equal(await page.locator('a[href="' + route + '"]').count(), 1, 'Portal link ' + route);
+  }
   await page.locator('a[href="/student/anonymous"]').click();
   await page.waitForURL('**/student/new-request?anonymous=1');
   await page.getByRole('button', { name: /Chat session/ }).click();
@@ -153,9 +173,15 @@ try {
   assert.equal(consultation.id, anonymous.consultation_id);
   const appointment = await api('/api/appointments/' + anonymous.appointment_id + '/', 200, { token: staff.access });
   assert.equal(appointment.id, anonymous.appointment_id);
+  await api(consultationPath + 'call/', 403, { token: staff.access, body: {} });
   await api(consultationPath + 'export/pdf/', 403, { token: staff.access });
   await checkWebSocket(anonymous.access);
   const studentPath = '/api/user/consultations/' + anonymous.consultation_id + '/';
+  const message = await api(studentPath + 'messages/', 201, {
+    token: anonymous.access, body: { content: 'Disposable browser smoke message' },
+  });
+  const chat = await api(consultationPath + 'messages/', 200, { token: staff.access });
+  assert((chat.results ?? chat).some(item => item.id === message.id), 'Counsellor can read the student message');
   if (guest) {
     const guestUser = guest.loginData.user;
     const guestId = guestUser?.pk ?? guestUser?.id;
@@ -174,6 +200,8 @@ try {
   const closed = await api(consultationPath + 'close/', 200, { token: staff.access, body: {} });
   assert.equal(closed.purged, true);
   await api(consultationPath, 404, { token: staff.access });
+  await api('/api/appointments/' + anonymous.appointment_id + '/', 404, { token: staff.access });
+  await api('/api/messages/' + message.id + '/', 404, { token: staff.access });
   anonymous = undefined;
   if (guest) await checkCallClosed([page, staffPage, guest.page]);
   console.log('Counsellor consultation and appointment access, WebSocket, LiveKit and anonymous purge passed');

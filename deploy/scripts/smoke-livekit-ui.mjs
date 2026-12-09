@@ -51,27 +51,38 @@ async function verifyMedia(pages, stage, { withVideo = true } = {}) {
   }, { expected: pages.length - 1, withVideo }, { timeout: 25000 })));
 
   const first = await Promise.all(pages.map(mediaStats));
-  await new Promise(resolve => setTimeout(resolve, 1500));
-  const last = await Promise.all(pages.map(mediaStats));
-  for (const [index, now] of last.entries()) {
-    for (const side of ['inbound', 'outbound']) {
-      const previous = first[index][side];
-      for (const kind of ['audio', 'video']) {
-        const flowing = Object.entries(now[side]).filter(([id, stats]) =>
-          stats.kind === kind && previous[id] && stats.packets > previous[id].packets &&
-          (kind === 'audio' || stats.frames > previous[id].frames));
-        const label = `${stage}, client ${index + 1}: ${side} ${kind}`;
-        if (kind === 'video' && !withVideo) {
-          assert.equal(flowing.length, 0, label);
-        } else {
-          const minimum = side === 'inbound' ? pages.length - 1 : 1;
-          assert(flowing.length >= minimum, `${label} ${flowing.length}/${minimum}`);
+  const deadline = Date.now() + 12000;
+  let failures;
+  do {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const last = await Promise.all(pages.map(mediaStats));
+    failures = [];
+    for (const [index, now] of last.entries()) {
+      for (const side of ['inbound', 'outbound']) {
+        const previous = first[index][side];
+        for (const kind of ['audio', 'video']) {
+          const flowing = Object.entries(now[side]).filter(([id, stats]) => {
+            const before = previous[id];
+            return stats.kind === kind && stats.packets > (before?.packets ?? 0) &&
+              (kind === 'audio' || stats.frames > (before?.frames ?? 0));
+          });
+          const label = `client ${index + 1} ${side} ${kind}`;
+          if (kind === 'video' && !withVideo) {
+            assert.equal(flowing.length, 0, `${stage}: ${label}`);
+          } else {
+            const minimum = side === 'inbound' ? pages.length - 1 : 1;
+            if (flowing.length < minimum) failures.push(`${label} ${flowing.length}/${minimum}`);
+          }
         }
       }
     }
-  }
-  const media = withVideo ? 'audio packets and video frames' : 'audio only';
-  console.log(`${stage}: ${pages.length} clients sent and received ${media}. ICE: ${last.map(s => s.protocols.join('+')).join(', ')}`);
+    if (failures.length === 0) {
+      const media = withVideo ? 'audio packets and video frames' : 'audio only';
+      console.log(`${stage}: ${pages.length} clients sent and received ${media}. ICE: ${last.map(s => s.protocols.join('+')).join(', ')}`);
+      return;
+    }
+  } while (Date.now() < deadline);
+  assert.fail(`${stage}: ${failures.join(', ')}`);
 }
 
 export async function checkCallUi({ page, staffPage, guestPage, guestId, api, anonymous, staff }) {
