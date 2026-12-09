@@ -207,9 +207,15 @@ class Command(BaseCommand):
             help="Verify the configured URL and credentials with the LiveKit room API.",
         )
 
+        parser.add_argument(
+            "--single-livekit",
+            action="store_true",
+            help="Verify the configured local LiveKit server and deactivate other LiveKit endpoints in this tenant.",
+        )
+
     def handle(self, *args, **options):
-        if options["data_only"] and options["check_livekit"]:
-            raise CommandError("Use --check-livekit during a runtime sync without --data-only.")
+        if options["data_only"] and (options["check_livekit"] or options["single_livekit"]):
+            raise CommandError("LiveKit checks require a runtime sync without --data-only.")
         schema = self._resolve_schema(options["schema"])
         if not schema:
             raise CommandError("No tenant schema found. Run bootstrap_tenant first.")
@@ -224,7 +230,10 @@ class Command(BaseCommand):
         for tenant_schema in schemas:
             with schema_context(tenant_schema), transaction.atomic():
                 if tenant_schema == schema and not options["data_only"]:
-                    self._sync_livekit(check=options["check_livekit"])
+                    self._sync_livekit(
+                        check=options["check_livekit"] or options["single_livekit"],
+                        single=options["single_livekit"],
+                    )
                     self._sync_constance()
                     self._sync_email_provider()
                 config.enable_patient_password_login = False
@@ -244,7 +253,7 @@ class Command(BaseCommand):
         tenant = Tenant.objects.exclude(schema_name="public").order_by("id").first()
         return tenant.schema_name if tenant else ""
 
-    def _sync_livekit(self, *, check):
+    def _sync_livekit(self, *, check, single):
         url = (os.getenv("LIVEKIT_URL") or "").strip()
         api_key = (os.getenv("LIVEKIT_API_KEY") or "").strip()
         api_secret = (os.getenv("LIVEKIT_API_SECRET") or "").strip()
@@ -277,7 +286,7 @@ class Command(BaseCommand):
                 server.save()
                 self.stdout.write(self.style.SUCCESS(f"Updated LiveKit server -> {url}"))
             else:
-                Server.objects.create(
+                server = Server.objects.create(
                     url=url,
                     type="livekit",
                     api_token=api_key,
@@ -292,7 +301,12 @@ class Command(BaseCommand):
             server.save(update_fields=["api_token", "api_secret", "is_active"])
             self.stdout.write(f"LiveKit server synced -> {url}")
 
-        if "localhost" not in url and "127.0.0.1" not in url:
+        if single:
+            deactivated = (Server.objects.filter(type="livekit", is_active=True)
+                           .exclude(pk=server.pk).update(is_active=False))
+            if deactivated:
+                self.stdout.write(f"Deactivated {deactivated} outdated local LiveKit endpoint(s).")
+        elif "localhost" not in url and "127.0.0.1" not in url:
             removed, _ = (
                 Server.objects.filter(type="livekit")
                 .exclude(url=url)

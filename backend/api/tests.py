@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from consultations.models import (
     Appointment,
@@ -20,6 +21,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django_tenants.test.cases import TenantTestCase
 from django_tenants.test.client import TenantClient
+from mediaserver.models import Server
 from users.models import User
 
 
@@ -253,6 +255,30 @@ class AnonymousSessionViewTests(TenantTestCase):
             content_type="application/json",
         )
         self.assertEqual(resp.status_code, 400)
+
+    def test_local_sync_deactivates_previous_livekit_after_address_change(self):
+        previous = Server.objects.create(
+            url="http://192.0.2.1:7880", type="livekit",
+            api_token="previous-key", api_secret="previous-secret", is_active=True,
+        )
+        current_url = "http://192.0.2.2:7880"
+        current = Server.objects.create(
+            url=current_url, type="livekit",
+            api_token="current-key", api_secret="current-secret", is_active=True,
+        )
+        with patch.dict("os.environ", {
+            "LIVEKIT_URL": current_url,
+            "LIVEKIT_API_KEY": "current-key",
+            "LIVEKIT_API_SECRET": "current-secret",
+        }), patch("mediaserver.manager.livekit.Main.test_connection") as check:
+            call_command("sync_sukoon", schema=self.tenant.schema_name, single_livekit=True)
+        check.assert_called_once()
+        self.assertEqual(
+            list(Server.objects.filter(type="livekit", is_active=True).values_list("pk", flat=True)),
+            [current.pk],
+        )
+        previous.refresh_from_db()
+        self.assertFalse(previous.is_active)
 
     def test_sync_sukoon_cleans_protected_medical_reasons_and_appointments(self):
         general = Reason.objects.create(

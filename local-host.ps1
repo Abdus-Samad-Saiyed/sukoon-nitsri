@@ -816,7 +816,7 @@ function Start-DockerMode([string]$HostIp) {
     $pySetup = Get-SeedScript -HostIp $HostIp -SeedDemoUsers (-not $SkipSeed)
     $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pySetup))
     Invoke-Compose @("run", "--rm", "--no-deps", "-T", "api", "python", "manage.py", "shell", "-c", "import base64; exec(base64.b64decode('$b64').decode())")
-    Invoke-Compose @("run", "--rm", "--no-deps", "-T", "api", "python", "manage.py", "sync_sukoon", "--all-tenants", "--check-livekit")
+    Invoke-Compose @("run", "--rm", "--no-deps", "-T", "api", "python", "manage.py", "sync_sukoon", "--all-tenants", "--single-livekit")
     Invoke-Compose @("up", "-d", "--no-build", "--wait", "--wait-timeout", "180", "api", "admin", "celery", "scheduler", "patient", "practitioner", "gateway")
     Confirm-GatewayReady $HostIp
     $status = if ($LiveKitUrl) { $LiveKitUrl } else { "http://${HostIp}:$LiveKitPort (local LiveKit container)" }
@@ -988,7 +988,7 @@ function Start-NativeMode([string]$HostIp) {
         $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pySetup))
         Invoke-NativePython $pyExe @("manage.py", "shell", "-c", "import base64; exec(base64.b64decode('$b64').decode())")
 
-        Invoke-NativePython $pyExe @("manage.py", "sync_sukoon", "--all-tenants", "--check-livekit")
+        Invoke-NativePython $pyExe @("manage.py", "sync_sukoon", "--all-tenants", "--single-livekit")
 
         # Launch Daphne (127.0.0.1:$BackendPort), Celery (-P solo), and Node Reverse-Proxy Gateway (0.0.0.0:$Port)
         Write-Info "Starting Daphne ASGI server on 127.0.0.1:$BackendPort..."
