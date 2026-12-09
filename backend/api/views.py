@@ -28,7 +28,12 @@ from django.db import transaction
 from django.shortcuts import render
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import (
+    OpenApiExample,
+    OpenApiResponse,
+    OpenApiTypes,
+    extend_schema,
+)
 from messaging.models import Message
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -60,17 +65,13 @@ class IdentityView(APIView):
         summary="Backend identity probe",
         description="Returns a known marker proving the host is a HCW backend.",
         responses={
-            200: {
-                "description": "Identity payload",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "product": "hcw",
-                            "product_name": "HCW At Home",
-                        }
-                    }
-                },
-            },
+            200: OpenApiResponse(
+                OpenApiTypes.OBJECT,
+                description="Identity payload",
+                examples=[OpenApiExample(
+                    "Identity", value={"product": "hcw", "product_name": "HCW At Home"}
+                )],
+            ),
         },
     )
     def get(self, request):
@@ -126,76 +127,24 @@ class AnonymousTokenAuthView(APIView):
             }
         },
         responses={
-            200: {
-                "description": "Authentication successful",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "access": "<access-jwt-token>",
-                            "refresh": "<refresh-jwt-token>",
-                            "user_id": 123,
-                        }
-                    }
-                },
-            },
-            202: {
-                "description": "Verification code sent",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "requires_verification": True,
-                            "message": "Verification code sent. Please provide verification_code in next request.",
-                        }
-                    }
-                },
-            },
-            400: {
-                "description": "Bad request",
-                "content": {
-                    "application/json": {
-                        "examples": {
-                            "missing_token": {
-                                "summary": "Missing auth token",
-                                "value": {"error": "auth_token is required"},
-                            },
-                        }
-                    }
-                },
-            },
-            401: {
-                "description": "Unauthorized",
-                "content": {
-                    "application/json": {
-                        "examples": {
-                            "invalid_token": {
-                                "summary": "Invalid auth token",
-                                "value": {"error": "Invalid auth_token"},
-                            },
-                            "invalid_code": {
-                                "summary": "Invalid verification code",
-                                "value": {"error": "Invalid verification_code"},
-                            },
-                            "expired_code": {
-                                "summary": "Expired verification code",
-                                "value": {
-                                    "error": "Verification code expired. Please request a new code.",
-                                    "code": "verification_code_expired",
-                                },
-                            },
-                        }
-                    }
-                },
-            },
-            429: {
-                "description": "Too many attempts",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "error": "Too many verification attempts. Please request a new code."
-                        }
-                    }
-                },
-            },
+            200: OpenApiResponse(
+                OpenApiTypes.OBJECT,
+                description="Authentication successful",
+                examples=[OpenApiExample(
+                    "Tokens", value={"access": "<access>", "refresh": "<refresh>", "user_id": 123}
+                )],
+            ),
+            202: OpenApiResponse(OpenApiTypes.OBJECT, description="Verification code sent"),
+            400: OpenApiResponse(OpenApiTypes.OBJECT, description="Missing auth token"),
+            401: OpenApiResponse(
+                OpenApiTypes.OBJECT,
+                description="Invalid token, invalid code, or expired code",
+                examples=[OpenApiExample("Expired code", value={
+                    "error": "Verification code expired. Please request a new code.",
+                    "code": "verification_code_expired",
+                })],
+            ),
+            429: OpenApiResponse(OpenApiTypes.OBJECT, description="Too many verification attempts"),
         },
     )
     def post(self, request):
@@ -367,11 +316,7 @@ class AnonymousTokenAuthView(APIView):
 
 
 class AnonymousSessionView(APIView):
-    """Create a temporary identity-free student session and connect directly to a practitioner.
-
-    Supports immediate Chat sessions and immediate or scheduled Call sessions
-    without requiring email, phone number, or pre-session forms.
-    """
+    """Book a chat or call with a selected counsellor using a temporary student identity."""
 
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -380,41 +325,39 @@ class AnonymousSessionView(APIView):
     @extend_schema(
         summary="Start Anonymous Counselling Session",
         description=(
-            "Create a temporary account without email or phone, connect directly "
-            "to an available practitioner for a Chat or Call session, and return "
+            "Create a temporary account without email or phone, book a selected "
+            "counsellor and time slot for a Chat or Call session, and return "
             "JWT tokens plus session/appointment identifiers."
         ),
         request={
             "application/json": {
                 "type": "object",
+                "required": ["expected_at", "expected_with_id"],
                 "properties": {
                     "mode": {"type": "string", "enum": ["chat", "call"]},
                     "nickname": {"type": "string", "maxLength": 40},
                     "reason_id": {"type": "integer"},
                     "expected_at": {"type": "string", "format": "date-time"},
-                    "expected_with_id": {"type": "integer", "nullable": True},
+                    "expected_with_id": {"type": "integer"},
                     "comment": {"type": "string", "maxLength": 2000},
                 },
             }
         },
         responses={
-            201: {
-                "description": "Anonymous session created",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "access": "<jwt-access>",
-                            "refresh": "<jwt-refresh>",
-                            "user_id": 42,
-                            "alias": "Anonymous #A4F2",
-                            "access_url": "https://sukoon.campus-nexus.online/student/?auth=...",
-                            "request_id": 15,
-                            "consultation_id": 12,
-                            "appointment_id": None,
-                        }
-                    }
-                },
-            }
+            201: OpenApiResponse(
+                OpenApiTypes.OBJECT,
+                description="Anonymous session created",
+                examples=[OpenApiExample("Booking", value={
+                    "access": "<jwt-access>",
+                    "refresh": "<jwt-refresh>",
+                    "user_id": 42,
+                    "alias": "Anonymous #A4F2",
+                    "access_url": "https://sukoon.campus-nexus.online/student/?auth=...",
+                    "request_id": 15,
+                    "consultation_id": 12,
+                    "appointment_id": 16,
+                })],
+            )
         },
     )
     def post(self, request):

@@ -55,6 +55,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import (
     OpenApiExample,
     OpenApiParameter,
+    OpenApiResponse,
     OpenApiTypes,
     extend_schema,
 )
@@ -2493,20 +2494,8 @@ class SendVerificationCodeView(APIView):
         description="Generate and send a verification code for passwordless authentication. The identifier is either an email address or a phone number; `email` is still accepted for older clients.",
         request=IdentifierSerializer,
         responses={
-            200: {
-                "description": "Verification code sent successfully",
-                "content": {
-                    "application/json": {
-                        "example": {"detail": "Verification code sent successfully"}
-                    }
-                },
-            },
-            400: {
-                "description": "Bad request",
-                "content": {
-                    "application/json": {"example": {"error": "email is required"}}
-                },
-            },
+            200: OpenApiResponse(OpenApiTypes.OBJECT, description="Verification code accepted"),
+            400: OpenApiResponse(OpenApiTypes.OBJECT, description="Identifier is required"),
         },
     )
     def post(self, request):
