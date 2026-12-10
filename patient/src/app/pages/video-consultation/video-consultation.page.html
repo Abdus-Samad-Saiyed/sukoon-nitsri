@@ -163,6 +163,63 @@
               [attr.aria-label]="'videoConsultation.switchCamera' | translate">
               <ion-icon name="camera-reverse-outline" slot="icon-only" aria-hidden="true"></ion-icon>
             </ion-button>
+            <div class="quality-menu-anchor">
+              <button
+                type="button"
+                class="quality-pill-btn"
+                (click)="toggleSettingsMenu()"
+                [attr.aria-label]="'videoConsultation.callSettings' | translate"
+                [attr.aria-expanded]="showSettingsMenu()">
+                <ion-icon name="settings-outline" aria-hidden="true"></ion-icon>
+                <span>{{ qualityBadgeLabel() }}</span>
+              </button>
+              @if (showSettingsMenu()) {
+                <button
+                  type="button"
+                  class="call-settings-backdrop"
+                  [attr.aria-label]="'common.close' | translate"
+                  (click)="closeSettingsMenu()">
+                </button>
+                <div class="call-settings-menu" role="menu">
+                  <div class="menu-section-title">{{ 'videoConsultation.videoQuality' | translate }}</div>
+                  @for (preset of qualityPresets; track preset.id) {
+                    <button
+                      type="button"
+                      class="menu-option-btn"
+                      [class.active]="videoQualityState().selected === preset.id"
+                      (click)="selectVideoQuality(preset.id)">
+                      <span>{{ preset.label }}</span>
+                      @if (videoQualityState().selected === preset.id) {
+                        <ion-icon name="checkmark-outline" aria-hidden="true"></ion-icon>
+                      }
+                    </button>
+                  }
+                  <div class="menu-divider"></div>
+                  <button type="button" class="menu-option-btn" (click)="toggleSpeaker()">
+                    <span class="option-with-icon">
+                      <ion-icon [name]="isSpeakerOn ? 'volume-high-outline' : 'volume-mute'" aria-hidden="true"></ion-icon>
+                      <span>{{ (isSpeakerOn ? 'videoConsultation.speakerOn' : 'videoConsultation.speakerMuted') | translate }}</span>
+                    </span>
+                  </button>
+                  @if (microphones().length > 0) {
+                    <div class="menu-divider"></div>
+                    <div class="menu-section-title">{{ 'videoConsultation.selectMicrophone' | translate }}</div>
+                    @for (mic of microphones(); track mic.deviceId) {
+                      <button
+                        type="button"
+                        class="menu-option-btn"
+                        [class.active]="activeMicId() === mic.deviceId"
+                        (click)="selectMicrophone(mic.deviceId)">
+                        <span class="device-label">{{ mic.label || ('Microphone ' + ($index + 1)) }}</span>
+                        @if (activeMicId() === mic.deviceId) {
+                          <ion-icon name="checkmark-outline" aria-hidden="true"></ion-icon>
+                        }
+                      </button>
+                    }
+                  }
+                </div>
+              }
+            </div>
           </div>
         </div>
 

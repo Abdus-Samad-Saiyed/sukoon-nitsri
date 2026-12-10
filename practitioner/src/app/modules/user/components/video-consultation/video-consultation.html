@@ -199,6 +199,31 @@
             }
           </div>
 
+          <!-- Video Quality selector -->
+          <div class="button-group">
+            <button
+              class="control-button"
+              [attr.aria-label]="'videoConsultation.videoQuality' | translate"
+              [attr.aria-expanded]="showQualityMenu"
+              (click)="toggleQualityMenu(); $event.stopPropagation()">
+              <app-svg src="settings" [svgStyle]="{'width.px': 18, 'height.px': 18}"></app-svg>
+              <span class="control-label">{{ qualityBadgeLabel() }}</span>
+            </button>
+            @if (showQualityMenu) {
+              <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+              <div class="device-menu" (click)="$event.stopPropagation()">
+                <div class="device-menu-header">{{ 'videoConsultation.videoQuality' | translate }}</div>
+                <ul>
+                  @for (preset of qualityPresets; track preset.id) {
+                    <li [class.active]="videoQualityState.selected === preset.id">
+                      <button (click)="selectVideoQuality(preset.id)">{{ preset.label }}</button>
+                    </li>
+                  }
+                </ul>
+              </div>
+            }
+          </div>
+
           @if (backgroundBlurSupported) {
             <button
               class="control-button"

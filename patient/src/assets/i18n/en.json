@@ -574,7 +574,13 @@
     "cameraOff": "Camera off",
     "participantJoined": "{{name}} joined the session",
     "participantLeft": "{{name}} left the session",
-    "title": "Video session"
+    "title": "Video session",
+    "videoQuality": "Video quality",
+    "qualityAutoHint": "Adjusts automatically to your connection",
+    "speakerOn": "Speaker on",
+    "speakerMuted": "Speaker muted",
+    "callSettings": "Call quality & audio settings",
+    "selectMicrophone": "Microphone input"
   },
   "videoCall": {
     "leaveCallTitle": "Leave video call?",

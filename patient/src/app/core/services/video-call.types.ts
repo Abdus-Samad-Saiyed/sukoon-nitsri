@@ -79,6 +79,121 @@ export interface VideoCallDeviceIds {
   microphone?: string;
 }
 
+export type VideoQualityPreset =
+  | 'auto'
+  | '1440p60'
+  | '1080p60'
+  | '720p30'
+  | '360p'
+  | '180p';
+
+export interface VideoQualitySpec {
+  id: VideoQualityPreset;
+  label: string;
+  shortLabel: string;
+  width: number;
+  height: number;
+  frameRate: number;
+  maxBitrate: number;
+  subscriberQuality: 'low' | 'medium' | 'high';
+}
+
+export interface VideoQualityState {
+  selected: VideoQualityPreset;
+  effective: Exclude<VideoQualityPreset, 'auto'>;
+}
+
+export const VIDEO_QUALITY_STORAGE_KEY = 'sukoon_video_quality';
+
+export const VIDEO_QUALITY_PRESETS: readonly VideoQualitySpec[] = [
+  {
+    id: 'auto',
+    label: 'Auto (Recommended)',
+    shortLabel: 'Auto',
+    width: 2560,
+    height: 1440,
+    frameRate: 60,
+    maxBitrate: 8_000_000,
+    subscriberQuality: 'high',
+  },
+  {
+    id: '1440p60',
+    label: '1440p60 (2K HD)',
+    shortLabel: '1440p60',
+    width: 2560,
+    height: 1440,
+    frameRate: 60,
+    maxBitrate: 8_000_000,
+    subscriberQuality: 'high',
+  },
+  {
+    id: '1080p60',
+    label: '1080p60 (Full HD)',
+    shortLabel: '1080p60',
+    width: 1920,
+    height: 1080,
+    frameRate: 60,
+    maxBitrate: 4_000_000,
+    subscriberQuality: 'high',
+  },
+  {
+    id: '720p30',
+    label: '720p30 (HD)',
+    shortLabel: '720p',
+    width: 1280,
+    height: 720,
+    frameRate: 30,
+    maxBitrate: 1_700_000,
+    subscriberQuality: 'medium',
+  },
+  {
+    id: '360p',
+    label: '360p (Standard)',
+    shortLabel: '360p',
+    width: 640,
+    height: 360,
+    frameRate: 24,
+    maxBitrate: 450_000,
+    subscriberQuality: 'low',
+  },
+  {
+    id: '180p',
+    label: '180p (Data Saver)',
+    shortLabel: '180p',
+    width: 320,
+    height: 180,
+    frameRate: 15,
+    maxBitrate: 160_000,
+    subscriberQuality: 'low',
+  },
+];
+
+export function getVideoQualitySpec(preset: VideoQualityPreset): VideoQualitySpec {
+  return (
+    VIDEO_QUALITY_PRESETS.find((item) => item.id === preset) ?? VIDEO_QUALITY_PRESETS[0]
+  );
+}
+
+export function readSavedVideoQuality(): VideoQualityPreset {
+  try {
+    const saved = localStorage.getItem(VIDEO_QUALITY_STORAGE_KEY);
+    if (saved && VIDEO_QUALITY_PRESETS.some((item) => item.id === saved)) {
+      return saved as VideoQualityPreset;
+    }
+  } catch {
+    // Ignore storage access errors in restricted webviews.
+  }
+  return 'auto';
+}
+
+export function saveVideoQuality(preset: VideoQualityPreset): void {
+  try {
+    localStorage.setItem(VIDEO_QUALITY_STORAGE_KEY, preset);
+  } catch {
+    // Ignore storage access errors.
+  }
+}
+
 export interface VideoCallImpl {
   connectionStatus$: Observable<ConnectionStatus>;
   participants$: Observable<Map<string, ParticipantInfo>>;
@@ -97,6 +212,7 @@ export interface VideoCallImpl {
    */
   removedByServer$: Observable<void>;
   audioPlaybackBlocked$?: Observable<boolean>;
+  videoQuality$?: Observable<VideoQualityState>;
 
   connect(config: VideoCallConfig, deviceIds?: VideoCallDeviceIds): Promise<void>;
   disconnect(): Promise<void>;
@@ -111,6 +227,7 @@ export interface VideoCallImpl {
   switchCamera(deviceId: string): Promise<void>;
   switchMicrophone(deviceId: string): Promise<void>;
   switchSpeaker(deviceId: string): Promise<void>;
+  setVideoQuality?(preset: VideoQualityPreset): Promise<void>;
   supportsBackgroundBlur(): Promise<boolean>;
   setBackgroundBlur(enabled: boolean): Promise<void>;
   isConnected(): boolean;

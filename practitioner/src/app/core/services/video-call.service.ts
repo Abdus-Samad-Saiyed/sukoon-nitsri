@@ -8,6 +8,10 @@ import {
   VideoCallConfig,
   VideoCallDeviceIds,
   VideoCallImpl,
+  VideoQualityPreset,
+  VideoQualityState,
+  readSavedVideoQuality,
+  saveVideoQuality,
 } from './video-call.types';
 
 const EMPTY_PARTICIPANTS = new Map<string, ParticipantInfo>();
@@ -28,6 +32,10 @@ export class VideoCallService implements OnDestroy {
   private errorSubject = new Subject<string>();
   private removedByServerSubject = new Subject<void>();
   private audioPlaybackBlocked = new BehaviorSubject<boolean>(false);
+  private videoQuality = new BehaviorSubject<VideoQualityState>({
+    selected: readSavedVideoQuality(),
+    effective: '1080p60',
+  });
 
   readonly connectionStatus$: Observable<ConnectionStatus> = this.connectionStatus.asObservable();
   readonly participants$: Observable<Map<string, ParticipantInfo>> = this.participants.asObservable();
@@ -41,6 +49,7 @@ export class VideoCallService implements OnDestroy {
   readonly error$: Observable<string> = this.errorSubject.asObservable();
   readonly removedByServer$: Observable<void> = this.removedByServerSubject.asObservable();
   readonly audioPlaybackBlocked$: Observable<boolean> = this.audioPlaybackBlocked.asObservable();
+  readonly videoQuality$: Observable<VideoQualityState> = this.videoQuality.asObservable();
 
   async connect(config: VideoCallConfig, deviceIds?: VideoCallDeviceIds): Promise<void> {
     await this.disconnect();
@@ -105,6 +114,16 @@ export class VideoCallService implements OnDestroy {
     return this.requireImpl().switchSpeaker(deviceId);
   }
 
+  async setVideoQuality(preset: VideoQualityPreset): Promise<void> {
+    saveVideoQuality(preset);
+    const effective: Exclude<VideoQualityPreset, 'auto'> =
+      preset === 'auto' ? '1080p60' : preset;
+    this.videoQuality.next({ selected: preset, effective });
+    if (this.impl?.setVideoQuality) {
+      await this.impl.setVideoQuality(preset);
+    }
+  }
+
   async supportsBackgroundBlur(): Promise<boolean> {
     return this.impl?.supportsBackgroundBlur() ?? false;
   }
@@ -154,6 +173,9 @@ export class VideoCallService implements OnDestroy {
     if (impl.audioPlaybackBlocked$) {
       this.subs.push(impl.audioPlaybackBlocked$.subscribe((v) => this.audioPlaybackBlocked.next(v)));
     }
+    if (impl.videoQuality$) {
+      this.subs.push(impl.videoQuality$.subscribe((v) => this.videoQuality.next(v)));
+    }
   }
 
   private teardownImpl(): void {
@@ -171,5 +193,9 @@ export class VideoCallService implements OnDestroy {
     this.microphoneEnabled.next(false);
     this.screenShareEnabled.next(false);
     this.audioPlaybackBlocked.next(false);
+    this.videoQuality.next({
+      selected: readSavedVideoQuality(),
+      effective: '1080p60',
+    });
   }
 }

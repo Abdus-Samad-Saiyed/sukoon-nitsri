@@ -570,6 +570,7 @@
     "participant": "Participant",
     "mic": "Mic",
     "camera": "Camera",
+    "videoQuality": "Video quality",
     "screen": "Screen",
     "record": "Record",
     "reduce": "Reduce"

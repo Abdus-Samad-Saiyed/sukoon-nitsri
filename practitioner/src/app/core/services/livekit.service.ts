@@ -8,11 +8,25 @@ import {
   LocalAudioTrack,
   LocalTrack,
   RemoteTrack,
+  RemoteTrackPublication,
   ConnectionState,
+  ConnectionQuality,
   DisconnectReason,
   RoomOptions,
   Participant,
+  VideoPreset,
+  VideoPresets,
+  VideoQuality,
+  VideoCaptureOptions,
+  createLocalAudioTrack,
 } from 'livekit-client';
+import {
+  VideoQualityPreset,
+  VideoQualityState,
+  getVideoQualitySpec,
+  readSavedVideoQuality,
+  saveVideoQuality,
+} from './video-call.types';
 
 export interface LiveKitConfig {
   url: string;
@@ -52,12 +66,18 @@ export class LiveKitService implements OnDestroy {
   private errorSubject = new Subject<string>();
   private removedByServerSubject = new Subject<void>();
   private audioPlaybackBlockedSubject = new BehaviorSubject<boolean>(false);
+  private videoQualitySubject = new BehaviorSubject<VideoQualityState>({
+    selected: readSavedVideoQuality(),
+    effective: this.resolveInitialEffective(readSavedVideoQuality()),
+  });
 
-  // True while an explicit screen-share toggle is running. LiveKit reports the
-  // same failure twice — it emits RoomEvent.MediaDevicesError AND rejects the
-  // setScreenShareEnabled() promise — so this flag lets the global media-error
-  // handler skip the duplicate while startScreenShare() handles the rejection.
+  // Suppress duplicate RoomEvent.MediaDevicesError notifications while an
+  // explicit toggle/fallback sequence handles the operation directly.
   private isTogglingScreenShare = false;
+  private isTogglingMicrophone = false;
+  private isTogglingCamera = false;
+  private activeCameraDeviceId: string | undefined;
+  private visibilityHandler: (() => void) | null = null;
 
   public connectionStatus$: Observable<ConnectionStatus> = this.connectionStatusSubject.asObservable();
   public localVideoTrack$: Observable<LocalVideoTrack | null> = this.localVideoTrackSubject.asObservable();
@@ -70,6 +90,73 @@ export class LiveKitService implements OnDestroy {
   public error$: Observable<string> = this.errorSubject.asObservable();
   public removedByServer$: Observable<void> = this.removedByServerSubject.asObservable();
   public audioPlaybackBlocked$: Observable<boolean> = this.audioPlaybackBlockedSubject.asObservable();
+  public videoQuality$: Observable<VideoQualityState> = this.videoQualitySubject.asObservable();
+
+  private resolveInitialEffective(
+    preset: VideoQualityPreset,
+  ): Exclude<VideoQualityPreset, 'auto'> {
+    if (preset !== 'auto') return preset;
+    return this.detectInitialAutoTier();
+  }
+
+  private detectInitialAutoTier(): Exclude<VideoQualityPreset, 'auto'> {
+    const conn = (navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string; downlink?: number };
+    }).connection;
+    if (conn?.saveData || conn?.effectiveType === 'slow-2g' || conn?.effectiveType === '2g') {
+      return '180p';
+    }
+    if (conn?.effectiveType === '3g' || (typeof conn?.downlink === 'number' && conn.downlink < 1.5)) {
+      return '360p';
+    }
+    return '1080p60';
+  }
+
+  private isBlurActive(): boolean {
+    const pub = this.room?.localParticipant.getTrackPublication(Track.Source.Camera);
+    return !!(pub?.track as LocalVideoTrack | undefined)?.getProcessor();
+  }
+
+  private buildVideoCaptureOptions(
+    tier: Exclude<VideoQualityPreset, 'auto'>,
+    deviceId?: string,
+  ): VideoCaptureOptions {
+    const spec = getVideoQualitySpec(tier);
+    const normalizedCam = this.normalizeDeviceId(deviceId ?? this.activeCameraDeviceId);
+    return {
+      resolution: {
+        width: spec.width,
+        height: spec.height,
+        frameRate: spec.frameRate,
+      },
+      ...(normalizedCam ? { deviceId: normalizedCam } : {}),
+    };
+  }
+
+  private describeMediaFailure(
+    error: unknown,
+    kind: 'microphone' | 'camera',
+    fallback: string,
+  ): string {
+    if (!(error instanceof Error)) return fallback;
+    const label = kind === 'microphone' ? 'Microphone' : 'Camera';
+    switch (error.name) {
+      case 'NotAllowedError':
+      case 'PermissionDeniedError':
+        return `${label} permission denied. Allow access in browser settings and retry.`;
+      case 'NotFoundError':
+      case 'DevicesNotFoundError':
+        return `No ${kind} device was detected.`;
+      case 'NotReadableError':
+      case 'TrackStartError':
+      case 'AbortError':
+        return `${label} is busy or unavailable in another app.`;
+      case 'OverconstrainedError':
+        return `${label} does not support the requested settings.`;
+      default:
+        return error.message || fallback;
+    }
+  }
 
   private normalizeDeviceId(deviceId?: string): string | undefined {
     if (!deviceId || deviceId === 'default' || deviceId === 'communications') {
@@ -92,8 +179,12 @@ export class LiveKitService implements OnDestroy {
     try {
       const normalizedCamera = this.normalizeDeviceId(deviceIds?.camera);
       const normalizedMic = this.normalizeDeviceId(deviceIds?.microphone);
+      this.activeCameraDeviceId = normalizedCamera;
+      const savedPreset = readSavedVideoQuality();
+      const initialTier = this.resolveInitialEffective(savedPreset);
+      this.videoQualitySubject.next({ selected: savedPreset, effective: initialTier });
       const roomOptions: RoomOptions = {
-        adaptiveStream: true,
+        adaptiveStream: false,
         dynacast: true,
         disconnectOnPageLeave: false, // Don't auto-disconnect, let our beforeunload handler manage it
         publishDefaults: {
@@ -104,12 +195,21 @@ export class LiveKitService implements OnDestroy {
           // Must stay in sync with the patient app's codec.
           videoCodec: 'vp8',
           simulcast: true,
+          degradationPreference: 'balanced',
+          videoEncoding: {
+            maxBitrate: 8_000_000,
+            maxFramerate: 60,
+          },
+          videoSimulcastLayers: [
+            new VideoPreset(640, 360, 450_000, 24),
+            new VideoPreset(1280, 720, 1_700_000, 30),
+          ],
         },
-        videoCaptureDefaults: {
-          resolution: { width: 1280, height: 720 },
-          ...(normalizedCamera ? { deviceId: normalizedCamera } : {}),
-        },
+        videoCaptureDefaults: this.buildVideoCaptureOptions(initialTier, normalizedCamera),
         audioCaptureDefaults: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
           ...(normalizedMic ? { deviceId: normalizedMic } : {}),
         },
         ...options,
@@ -117,11 +217,13 @@ export class LiveKitService implements OnDestroy {
 
       this.room = new Room(roomOptions);
       this.setupRoomEventListeners();
+      this.installVisibilityListener();
 
       await this.room.connect(config.url, config.token, {
         autoSubscribe: true,
       });
       await this.tryStartAudio();
+      this.applyRemoteVideoQuality(initialTier);
 
       this.connectionStatusSubject.next('connected');
       this.updateParticipants();
@@ -172,8 +274,20 @@ export class LiveKitService implements OnDestroy {
       this.updateParticipants();
     });
 
-    this.room.on(RoomEvent.TrackSubscribed, () => {
+    this.room.on(RoomEvent.TrackSubscribed, (_track: RemoteTrack, publication: RemoteTrackPublication) => {
+      if (publication.kind === Track.Kind.Video && publication.source === Track.Source.Camera) {
+        this.applyRemotePublicationQuality(publication, this.videoQualitySubject.value.effective);
+      }
       this.updateParticipants();
+    });
+
+    this.room.on(RoomEvent.ConnectionQualityChanged, (quality: ConnectionQuality, participant: Participant) => {
+      if (this.videoQualitySubject.value.selected !== 'auto') return;
+      if (!participant.isLocal && this.room && this.room.remoteParticipants.size > 1) return;
+      const nextTier = this.mapConnectionQualityToTier(quality);
+      if (nextTier !== this.videoQualitySubject.value.effective) {
+        void this.applyVideoTier(nextTier, 'auto');
+      }
     });
 
     this.room.on(RoomEvent.TrackUnsubscribed, () => {
@@ -218,12 +332,7 @@ export class LiveKitService implements OnDestroy {
     });
 
     this.room.on(RoomEvent.MediaDevicesError, (error: Error) => {
-      // A failure raised while starting a screen share is already surfaced by
-      // startScreenShare() (and cancelling the picker is a benign user action),
-      // so skip the duplicate toast this global handler would add. LiveKit emits
-      // this event synchronously, just before setScreenShareEnabled() rejects,
-      // so the flag is still set when we get here.
-      if (this.isTogglingScreenShare) {
+      if (this.isTogglingScreenShare || this.isTogglingMicrophone || this.isTogglingCamera) {
         return;
       }
       this.errorSubject.next(`Media device error: ${error.message}`);
@@ -306,12 +415,47 @@ export class LiveKitService implements OnDestroy {
       return;
     }
 
+    this.isTogglingCamera = true;
     try {
       await this.room.localParticipant.setCameraEnabled(enable);
       this.updateLocalTrackStates();
+      if (enable) {
+        await this.applyLocalVideoQuality(this.videoQualitySubject.value.effective, false);
+      }
     } catch (error) {
-      this.errorSubject.next(error instanceof Error ? error.message : 'Failed to toggle camera');
-      throw error;
+      if (
+        enable &&
+        error instanceof Error &&
+        (error.name === 'OverconstrainedError' ||
+          error.name === 'NotFoundError' ||
+          error.name === 'NotReadableError' ||
+          error.name === 'AbortError')
+      ) {
+        const fallbackTiers: Exclude<VideoQualityPreset, 'auto'>[] = ['1080p60', '720p30', '360p'];
+        if (error.name === 'OverconstrainedError' || error.name === 'NotFoundError') {
+          this.activeCameraDeviceId = undefined;
+        }
+        for (const tier of fallbackTiers) {
+          try {
+            const captureOpts = this.buildVideoCaptureOptions(tier, this.activeCameraDeviceId);
+            if (this.room.options) {
+              this.room.options.videoCaptureDefaults = captureOpts;
+            }
+            await this.room.localParticipant.setCameraEnabled(true, captureOpts);
+            this.videoQualitySubject.next({
+              selected: this.videoQualitySubject.value.selected,
+              effective: tier,
+            });
+            this.updateLocalTrackStates();
+            return;
+          } catch {
+            // Try next lower capture preset
+          }
+        }
+      }
+      throw new Error(this.describeMediaFailure(error, 'camera', 'Failed to toggle camera'));
+    } finally {
+      this.isTogglingCamera = false;
     }
   }
 
@@ -335,6 +479,7 @@ export class LiveKitService implements OnDestroy {
       return;
     }
 
+    this.isTogglingMicrophone = true;
     try {
       await this.room.localParticipant.setMicrophoneEnabled(enable);
       if (enable) {
@@ -354,8 +499,16 @@ export class LiveKitService implements OnDestroy {
           if (this.room.options?.audioCaptureDefaults) {
             delete this.room.options.audioCaptureDefaults.deviceId;
           }
+          const existingMic = this.room.localParticipant.getTrackPublication(Track.Source.Microphone);
+          if (existingMic?.track) {
+            try {
+              await this.room.localParticipant.unpublishTrack(existingMic.track, true);
+            } catch {
+              // Ignore unpublish error for dead tracks
+            }
+          }
           if (error.name === 'NotReadableError' || error.name === 'AbortError') {
-            await new Promise(resolve => setTimeout(resolve, 150));
+            await new Promise(resolve => setTimeout(resolve, 220));
           }
           try {
             await this.room.localParticipant.setMicrophoneEnabled(true, {
@@ -364,26 +517,35 @@ export class LiveKitService implements OnDestroy {
               autoGainControl: true,
             });
           } catch {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            const audioTrack = new LocalAudioTrack(stream.getAudioTracks()[0]);
-            await this.room.localParticipant.publishTrack(audioTrack, {
-              source: Track.Source.Microphone,
-            });
+            try {
+              const localAudio = await createLocalAudioTrack({
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+              });
+              await this.room.localParticipant.publishTrack(localAudio, {
+                source: Track.Source.Microphone,
+              });
+            } catch {
+              const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+              const audioTrack = new LocalAudioTrack(stream.getAudioTracks()[0], undefined, false);
+              await this.room.localParticipant.publishTrack(audioTrack, {
+                source: Track.Source.Microphone,
+              });
+            }
           }
           await this.tryStartAudio();
           this.updateLocalTrackStates();
           return;
         } catch (fallbackError) {
-          this.errorSubject.next(
-            fallbackError instanceof Error
-              ? fallbackError.message
-              : 'Failed to toggle microphone'
+          throw new Error(
+            this.describeMediaFailure(fallbackError, 'microphone', 'Failed to toggle microphone'),
           );
-          throw fallbackError;
         }
       }
-      this.errorSubject.next(error instanceof Error ? error.message : 'Failed to toggle microphone');
-      throw error;
+      throw new Error(this.describeMediaFailure(error, 'microphone', 'Failed to toggle microphone'));
+    } finally {
+      this.isTogglingMicrophone = false;
     }
   }
 
@@ -457,7 +619,160 @@ export class LiveKitService implements OnDestroy {
 
   async switchCamera(deviceId: string): Promise<void> {
     if (!this.room) return;
+    this.activeCameraDeviceId = this.normalizeDeviceId(deviceId);
+    if (this.room.options) {
+      this.room.options.videoCaptureDefaults = this.buildVideoCaptureOptions(
+        this.videoQualitySubject.value.effective,
+        this.activeCameraDeviceId,
+      );
+    }
     await this.room.switchActiveDevice('videoinput', deviceId);
+  }
+
+  async setVideoQuality(preset: VideoQualityPreset): Promise<void> {
+    saveVideoQuality(preset);
+    const tier = this.resolveInitialEffective(preset);
+    await this.applyVideoTier(tier, preset);
+  }
+
+  private mapConnectionQualityToTier(
+    quality: ConnectionQuality,
+  ): Exclude<VideoQualityPreset, 'auto'> {
+    switch (quality) {
+      case ConnectionQuality.Excellent:
+        return this.isBlurActive() ? '720p30' : '1440p60';
+      case ConnectionQuality.Good:
+        return this.isBlurActive() ? '720p30' : '1080p60';
+      case ConnectionQuality.Poor:
+        return '360p';
+      case ConnectionQuality.Lost:
+        return '180p';
+      default:
+        return '720p30';
+    }
+  }
+
+  private async applyVideoTier(
+    tier: Exclude<VideoQualityPreset, 'auto'>,
+    selected: VideoQualityPreset,
+  ): Promise<void> {
+    this.videoQualitySubject.next({ selected, effective: tier });
+    if (!this.room) return;
+    this.applyRemoteVideoQuality(tier);
+    await this.applyLocalVideoQuality(tier, true);
+  }
+
+  private applyRemoteVideoQuality(tier: Exclude<VideoQualityPreset, 'auto'>): void {
+    if (!this.room) return;
+    for (const participant of this.room.remoteParticipants.values()) {
+      for (const pub of participant.trackPublications.values()) {
+        if (pub instanceof RemoteTrackPublication && pub.kind === Track.Kind.Video && pub.source === Track.Source.Camera) {
+          this.applyRemotePublicationQuality(pub, tier);
+        }
+      }
+    }
+  }
+
+  private applyRemotePublicationQuality(
+    pub: RemoteTrackPublication,
+    tier: Exclude<VideoQualityPreset, 'auto'>,
+  ): void {
+    const spec = getVideoQualitySpec(tier);
+    const lkQuality =
+      spec.subscriberQuality === 'low'
+        ? VideoQuality.LOW
+        : spec.subscriberQuality === 'medium'
+          ? VideoQuality.MEDIUM
+          : VideoQuality.HIGH;
+    pub.setVideoQuality(lkQuality);
+    pub.setVideoDimensions({ width: spec.width, height: spec.height });
+    pub.setVideoFPS(spec.frameRate);
+  }
+
+  private async applyLocalVideoQuality(
+    tier: Exclude<VideoQualityPreset, 'auto'>,
+    restartIfActive: boolean,
+  ): Promise<void> {
+    if (!this.room?.localParticipant) return;
+    const effectiveCaptureTier: Exclude<VideoQualityPreset, 'auto'> =
+      this.isBlurActive() && (tier === '1440p60' || tier === '1080p60') ? '720p30' : tier;
+    const captureOpts = this.buildVideoCaptureOptions(effectiveCaptureTier, this.activeCameraDeviceId);
+    if (this.room.options) {
+      this.room.options.videoCaptureDefaults = captureOpts;
+    }
+    const cameraPub = this.room.localParticipant.getTrackPublication(Track.Source.Camera);
+    const track = cameraPub?.track as LocalVideoTrack | undefined;
+    if (!track || track.isMuted) return;
+
+    const spec = getVideoQualitySpec(effectiveCaptureTier);
+    const lkQuality =
+      spec.subscriberQuality === 'low'
+        ? VideoQuality.LOW
+        : spec.subscriberQuality === 'medium'
+          ? VideoQuality.MEDIUM
+          : VideoQuality.HIGH;
+    track.setPublishingQuality(lkQuality);
+
+    if (restartIfActive) {
+      try {
+        await track.restartTrack(captureOpts);
+      } catch {
+        // Ignore restart failure if device only supports fallback constraints
+      }
+    }
+    await this.capSenderBitrate(track, spec.maxBitrate, spec.frameRate);
+  }
+
+  private async capSenderBitrate(
+    track: LocalVideoTrack,
+    maxBitrate: number,
+    maxFramerate: number,
+  ): Promise<void> {
+    const sender = track.sender;
+    if (!sender) return;
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings?.length) return;
+      for (const enc of params.encodings) {
+        if (enc.rid === 'q') {
+          enc.maxBitrate = Math.min(maxBitrate, VideoPresets.h360.encoding.maxBitrate);
+          enc.maxFramerate = Math.min(maxFramerate, 24);
+        } else if (enc.rid === 'h') {
+          enc.maxBitrate = Math.min(maxBitrate, VideoPresets.h720.encoding.maxBitrate);
+          enc.maxFramerate = Math.min(maxFramerate, 30);
+        } else {
+          enc.maxBitrate = maxBitrate;
+          enc.maxFramerate = maxFramerate;
+        }
+      }
+      await sender.setParameters(params);
+    } catch {
+      // Browser may refuse dynamic parameter changes on some devices
+    }
+  }
+
+  private installVisibilityListener(): void {
+    this.removeVisibilityListener();
+    if (typeof document === 'undefined') return;
+    this.visibilityHandler = () => {
+      if (!this.room) return;
+      const visible = document.visibilityState !== 'hidden';
+      for (const participant of this.room.remoteParticipants.values()) {
+        for (const pub of participant.trackPublications.values()) {
+          if (pub instanceof RemoteTrackPublication && pub.kind === Track.Kind.Video) {
+            pub.setEnabled(visible);
+          }
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', this.visibilityHandler);
+  }
+
+  private removeVisibilityListener(): void {
+    if (this.visibilityHandler && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.visibilityHandler);
+    }
+    this.visibilityHandler = null;
   }
 
   async switchMicrophone(deviceId: string): Promise<void> {
@@ -501,6 +816,12 @@ export class LiveKitService implements OnDestroy {
     const processor = BackgroundProcessor({ mode: 'background-blur', blurRadius: 12 });
     try {
       await cameraTrack.setProcessor(processor, true);
+      if (
+        this.videoQualitySubject.value.effective === '1440p60' ||
+        this.videoQualitySubject.value.effective === '1080p60'
+      ) {
+        await this.applyLocalVideoQuality('720p30', true);
+      }
     } catch (error) {
       await processor.destroy();
       throw error;
@@ -516,6 +837,7 @@ export class LiveKitService implements OnDestroy {
   }
 
   private cleanup(): void {
+    this.removeVisibilityListener();
     this.localVideoTrackSubject.next(null);
     this.localAudioTrackSubject.next(null);
     this.localScreenShareTrackSubject.next(null);

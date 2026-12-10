@@ -8,6 +8,8 @@ import {
   VideoCallConfig,
   VideoCallDeviceIds,
   VideoCallImpl,
+  VideoQualityPreset,
+  VideoQualityState,
 } from './video-call.types';
 
 // Adapter that exposes the LiveKitService surface as VideoCallImpl. The
@@ -35,6 +37,7 @@ export class LiveKitAdapter implements VideoCallImpl {
   readonly error$: Observable<string> = this.inner.error$;
   readonly removedByServer$: Observable<void> = this.inner.removedByServer$;
   readonly audioPlaybackBlocked$: Observable<boolean> = this.inner.audioPlaybackBlocked$;
+  readonly videoQuality$: Observable<VideoQualityState> = this.inner.videoQuality$;
 
   connect(config: VideoCallConfig, deviceIds?: VideoCallDeviceIds): Promise<void> {
     return this.inner.connect(
@@ -90,6 +93,10 @@ export class LiveKitAdapter implements VideoCallImpl {
 
   switchSpeaker(deviceId: string): Promise<void> {
     return this.inner.switchSpeaker(deviceId);
+  }
+
+  setVideoQuality(preset: VideoQualityPreset): Promise<void> {
+    return this.inner.setVideoQuality(preset);
   }
 
   supportsBackgroundBlur(): Promise<boolean> {

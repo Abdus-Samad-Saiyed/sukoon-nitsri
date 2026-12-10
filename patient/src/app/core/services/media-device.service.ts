@@ -2,6 +2,7 @@ import { Injectable, OnDestroy } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
 import type { LocalVideoTrack } from 'livekit-client';
 import { IMediaDevices } from '../models/media-device.model';
+import { getVideoQualitySpec, readSavedVideoQuality } from './video-call.types';
 
 @Injectable({
   providedIn: 'root',
@@ -21,6 +22,7 @@ export class MediaDeviceService implements OnDestroy {
   private analyserNode: AnalyserNode | null = null;
   private audioMonitorStream: MediaStream | null = null;
   private animationFrameId: number | null = null;
+  private stopMonitorPromise: Promise<void> | null = null;
   private deviceChangeHandler = (): void => {
     this.enumerateDevices();
   };
@@ -47,12 +49,25 @@ export class MediaDeviceService implements OnDestroy {
 
   async startVideoPreview(deviceId?: string): Promise<MediaStream> {
     this.stopVideoPreview();
-    const constraints: MediaStreamConstraints = {
-      video: deviceId
-        ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-        : { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-    };
-    const sourceStream = await navigator.mediaDevices.getUserMedia(constraints);
+    const spec = getVideoQualitySpec(readSavedVideoQuality());
+    const baseDevice = deviceId
+      ? { deviceId: { ideal: deviceId } }
+      : { facingMode: { ideal: 'user' } };
+    let sourceStream: MediaStream;
+    try {
+      sourceStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          ...baseDevice,
+          width: { ideal: spec.width },
+          height: { ideal: spec.height },
+          frameRate: { ideal: spec.frameRate },
+        },
+      });
+    } catch {
+      sourceStream = await navigator.mediaDevices.getUserMedia({
+        video: { ...baseDevice, width: { ideal: 1280 }, height: { ideal: 720 } },
+      });
+    }
     const sourceTrack = sourceStream.getVideoTracks()[0];
     const { LocalVideoTrack } = await import('livekit-client');
     this.previewVideoTrack = new LocalVideoTrack(sourceTrack);
@@ -125,10 +140,10 @@ export class MediaDeviceService implements OnDestroy {
   }
 
   async startAudioMonitor(deviceId?: string): Promise<void> {
-    this.stopAudioMonitor();
+    await this.stopAudioMonitorAsync();
     const normalizedId = this.normalizeDeviceId(deviceId);
     const constraints: MediaStreamConstraints = {
-      audio: normalizedId ? { deviceId: { exact: normalizedId } } : true,
+      audio: normalizedId ? { deviceId: { ideal: normalizedId } } : true,
     };
     try {
       this.audioMonitorStream = await navigator.mediaDevices.getUserMedia(constraints);
@@ -178,25 +193,35 @@ export class MediaDeviceService implements OnDestroy {
   }
 
   async stopAudioMonitorAsync(): Promise<void> {
-    if (this.animationFrameId !== null) {
-      cancelAnimationFrame(this.animationFrameId);
-      this.animationFrameId = null;
+    if (this.stopMonitorPromise) {
+      return this.stopMonitorPromise;
     }
-    // Release hardware microphone tracks before closing AudioContext so Android
-    // releases exclusive audio capture before LiveKit opens its call track.
-    if (this.audioMonitorStream) {
-      this.audioMonitorStream.getTracks().forEach(t => t.stop());
-      this.audioMonitorStream = null;
-    }
-    this.analyserNode = null;
-    if (this.audioContext) {
-      const ctx = this.audioContext;
-      this.audioContext = null;
-      if (ctx.state !== 'closed') {
-        await ctx.close().catch(() => {});
+    this.stopMonitorPromise = (async () => {
+      if (this.animationFrameId !== null) {
+        cancelAnimationFrame(this.animationFrameId);
+        this.animationFrameId = null;
       }
+      // Release hardware microphone tracks before closing AudioContext so Android
+      // releases exclusive audio capture before LiveKit opens its call track.
+      if (this.audioMonitorStream) {
+        this.audioMonitorStream.getTracks().forEach(t => t.stop());
+        this.audioMonitorStream = null;
+      }
+      this.analyserNode = null;
+      if (this.audioContext) {
+        const ctx = this.audioContext;
+        this.audioContext = null;
+        if (ctx.state !== 'closed') {
+          await ctx.close().catch(() => {});
+        }
+      }
+      this.audioLevelSubject.next(0);
+    })();
+    try {
+      await this.stopMonitorPromise;
+    } finally {
+      this.stopMonitorPromise = null;
     }
-    this.audioLevelSubject.next(0);
   }
 
   async switchMicrophone(deviceId: string): Promise<void> {

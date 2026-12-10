@@ -19,7 +19,17 @@ import { Subject, firstValueFrom } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 
 import { VideoCallService } from '../../../../core/services/video-call.service';
-import { AttachableTrack, ConnectionStatus, ParticipantInfo, VideoCallConfig } from '../../../../core/services/video-call.types';
+import {
+  AttachableTrack,
+  ConnectionStatus,
+  ParticipantInfo,
+  VIDEO_QUALITY_PRESETS,
+  VideoCallConfig,
+  VideoQualityPreset,
+  VideoQualityState,
+  getVideoQualitySpec,
+  readSavedVideoQuality,
+} from '../../../../core/services/video-call.types';
 import { MediaDeviceService } from '../../../../core/services/media-device.service';
 import { ConsultationService } from '../../../../core/services/consultation.service';
 import { TranscriptionService } from '../../../../core/services/transcription.service';
@@ -157,8 +167,14 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, OnChanges 
   devices: IMediaDevices = { cameras: [], microphones: [], speakers: [] };
   showMicMenu = false;
   showCameraMenu = false;
+  showQualityMenu = false;
   activeMicId = '';
   activeCameraId = '';
+  readonly qualityPresets = VIDEO_QUALITY_PRESETS;
+  videoQualityState: VideoQualityState = {
+    selected: readSavedVideoQuality(),
+    effective: readSavedVideoQuality() === 'auto' ? '1080p60' : (readSavedVideoQuality() as Exclude<VideoQualityPreset, 'auto'>),
+  };
 
   protected readonly TypographyTypeEnum = TypographyTypeEnum;
   protected readonly ButtonStyleEnum = ButtonStyleEnum;
@@ -306,6 +322,13 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, OnChanges 
       .pipe(takeUntil(this.destroy$))
       .subscribe(blocked => {
         this.audioPlaybackBlocked.set(blocked);
+        this.cdr.markForCheck();
+      });
+
+    this.videoCallService.videoQuality$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(state => {
+        this.videoQualityState = state;
         this.cdr.markForCheck();
       });
 
@@ -492,6 +515,7 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, OnChanges 
   }
 
   async onJoinFromLobby(settings: IPreJoinSettings): Promise<void> {
+    await this.mediaDeviceService.stopPreviewAsync();
     this.phase.set('connecting');
     this.isLoading = true;
     this.errorMessage = '';
@@ -567,16 +591,24 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, OnChanges 
   async toggleCamera(): Promise<void> {
     try {
       await this.videoCallService.toggleCamera();
-    } catch {
-      this.toasterService.show('error', this.t.instant('videoConsultation.cameraError'), this.t.instant('videoConsultation.failedToggleCamera'));
+    } catch (error) {
+      const detail =
+        error instanceof Error && error.message
+          ? error.message
+          : this.t.instant('videoConsultation.failedToggleCamera');
+      this.toasterService.show('error', this.t.instant('videoConsultation.cameraError'), detail);
     }
   }
 
   async toggleMicrophone(): Promise<void> {
     try {
       await this.videoCallService.toggleMicrophone();
-    } catch {
-      this.toasterService.show('error', this.t.instant('videoConsultation.microphoneError'), this.t.instant('videoConsultation.failedToggleMicrophone'));
+    } catch (error) {
+      const detail =
+        error instanceof Error && error.message
+          ? error.message
+          : this.t.instant('videoConsultation.failedToggleMicrophone');
+      this.toasterService.show('error', this.t.instant('videoConsultation.microphoneError'), detail);
     }
   }
 
@@ -624,16 +656,42 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, OnChanges 
   toggleMicMenu(): void {
     this.showMicMenu = !this.showMicMenu;
     this.showCameraMenu = false;
+    this.showQualityMenu = false;
   }
 
   toggleCameraMenu(): void {
     this.showCameraMenu = !this.showCameraMenu;
     this.showMicMenu = false;
+    this.showQualityMenu = false;
+  }
+
+  toggleQualityMenu(): void {
+    this.showQualityMenu = !this.showQualityMenu;
+    this.showMicMenu = false;
+    this.showCameraMenu = false;
   }
 
   closeDeviceMenus(): void {
     this.showMicMenu = false;
     this.showCameraMenu = false;
+    this.showQualityMenu = false;
+  }
+
+  qualityBadgeLabel(): string {
+    const effectiveShort = getVideoQualitySpec(this.videoQualityState.effective).shortLabel;
+    return this.videoQualityState.selected === 'auto'
+      ? `Auto (${effectiveShort})`
+      : effectiveShort;
+  }
+
+  async selectVideoQuality(preset: VideoQualityPreset): Promise<void> {
+    this.showQualityMenu = false;
+    try {
+      await this.videoCallService.setVideoQuality(preset);
+      this.cdr.markForCheck();
+    } catch {
+      // Handled smoothly inside LiveKitService/MediasoupService
+    }
   }
 
   async switchMicrophone(deviceId: string): Promise<void> {

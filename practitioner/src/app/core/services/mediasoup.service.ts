@@ -19,6 +19,11 @@ import {
   VideoCallConfig,
   VideoCallDeviceIds,
   VideoCallImpl,
+  VideoQualityPreset,
+  VideoQualityState,
+  getVideoQualitySpec,
+  readSavedVideoQuality,
+  saveVideoQuality,
   toAttachableTrack,
 } from './video-call.types';
 
@@ -77,6 +82,10 @@ export class MediasoupService implements VideoCallImpl {
   private screenShareEnabled = new BehaviorSubject<boolean>(false);
   private errorSubject = new Subject<string>();
   private removedByServerSubject = new Subject<void>();
+  private videoQualitySubject = new BehaviorSubject<VideoQualityState>({
+    selected: readSavedVideoQuality(),
+    effective: readSavedVideoQuality() === 'auto' ? '1080p60' : (readSavedVideoQuality() as Exclude<VideoQualityPreset, 'auto'>),
+  });
 
   private cameraDeviceId: string | undefined;
   private microphoneDeviceId: string | undefined;
@@ -98,6 +107,7 @@ export class MediasoupService implements VideoCallImpl {
   readonly isScreenShareEnabled$: Observable<boolean> = this.screenShareEnabled.asObservable();
   readonly error$: Observable<string> = this.errorSubject.asObservable();
   readonly removedByServer$: Observable<void> = this.removedByServerSubject.asObservable();
+  readonly videoQuality$: Observable<VideoQualityState> = this.videoQualitySubject.asObservable();
 
   async connect(config: VideoCallConfig, deviceIds?: VideoCallDeviceIds): Promise<void> {
     this.cameraDeviceId = deviceIds?.camera;
@@ -163,10 +173,14 @@ export class MediasoupService implements VideoCallImpl {
         this.localVideo.next(this.webcamProducer.track);
         return;
       }
+      const spec = getVideoQualitySpec(this.videoQualitySubject.value.effective);
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: this.cameraDeviceId
-          ? { deviceId: { ideal: this.cameraDeviceId } }
-          : true,
+        video: {
+          ...(this.cameraDeviceId ? { deviceId: { ideal: this.cameraDeviceId } } : {}),
+          width: { ideal: spec.width },
+          height: { ideal: spec.height },
+          frameRate: { ideal: spec.frameRate },
+        },
       });
       const track = stream.getVideoTracks()[0];
       this.webcamProducer = await this.sendTransport.produce({
@@ -311,6 +325,22 @@ export class MediasoupService implements VideoCallImpl {
   async switchSpeaker(): Promise<void> {
     // Speaker selection happens at the HTMLMediaElement level via setSinkId;
     // the mediasoup signaling layer is not involved.
+  }
+
+  async setVideoQuality(preset: VideoQualityPreset): Promise<void> {
+    saveVideoQuality(preset);
+    const effective: Exclude<VideoQualityPreset, 'auto'> =
+      preset === 'auto' ? '1080p60' : preset;
+    this.videoQualitySubject.next({ selected: preset, effective });
+    const track = this.webcamProducer?.track;
+    if (track && typeof track.applyConstraints === 'function') {
+      const spec = getVideoQualitySpec(effective);
+      await track.applyConstraints({
+        width: { ideal: spec.width },
+        height: { ideal: spec.height },
+        frameRate: { ideal: spec.frameRate },
+      }).catch(() => undefined);
+    }
   }
 
   async supportsBackgroundBlur(): Promise<boolean> {

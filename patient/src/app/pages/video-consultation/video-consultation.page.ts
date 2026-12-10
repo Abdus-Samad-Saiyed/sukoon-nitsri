@@ -20,7 +20,17 @@ import { takeUntil } from 'rxjs/operators';
 import { TranslatePipe } from '@ngx-translate/core';
 
 import { VideoCallService } from '../../core/services/video-call.service';
-import { AttachableTrack, ConnectionStatus, ParticipantInfo, VideoCallConfig } from '../../core/services/video-call.types';
+import {
+  AttachableTrack,
+  ConnectionStatus,
+  ParticipantInfo,
+  VIDEO_QUALITY_PRESETS,
+  VideoCallConfig,
+  VideoQualityPreset,
+  VideoQualityState,
+  getVideoQualitySpec,
+  readSavedVideoQuality,
+} from '../../core/services/video-call.types';
 import { TranslationService } from '../../core/services/translation.service';
 import { LiveAnnouncerService } from '../../core/services/live-announcer.service';
 import { ConsultationService } from '../../core/services/consultation.service';
@@ -93,6 +103,14 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
   unreadCount = signal(0);
   chatAvailable = signal(true);
   audioPlaybackBlocked = signal(false);
+  showSettingsMenu = signal(false);
+  microphones = signal<MediaDeviceInfo[]>([]);
+  activeMicId = signal<string>('');
+  readonly qualityPresets = VIDEO_QUALITY_PRESETS;
+  videoQualityState = signal<VideoQualityState>({
+    selected: readSavedVideoQuality(),
+    effective: readSavedVideoQuality() === 'auto' ? '1080p60' : (readSavedVideoQuality() as Exclude<VideoQualityPreset, 'auto'>),
+  });
   phase = signal<'lobby' | 'connecting' | 'in-call'>('lobby');
   messages = signal<Message[]>([]);
   isLoadingMore = signal(false);
@@ -383,6 +401,13 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
         this.audioPlaybackBlocked.set(blocked);
         this.cdr.markForCheck();
       });
+
+    this.videoCallService.videoQuality$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(state => {
+        this.videoQualityState.set(state);
+        this.cdr.markForCheck();
+      });
   }
 
   async unlockAudio(): Promise<void> {
@@ -434,6 +459,7 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
 
       this.phase.set('in-call');
       void this.updateBackgroundBlurSupport();
+      void this.loadAudioDevices();
       if (this.appointmentId) {
         this.incomingCallService.setActiveCall(this.appointmentId);
       }
@@ -480,9 +506,9 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
   }
 
   async onJoinFromLobby(settings: IPreJoinSettings): Promise<void> {
-    // Release any pre-join mic/camera preview streams immediately so mobile browsers
-    // do not keep the audio capture device busy when LiveKit publishes tracks.
-    this.mediaDeviceService.stopPreview();
+    // Wait for pre-join mic/camera release so Android frees audio HAL before LiveKit captures.
+    await this.mediaDeviceService.stopPreviewAsync();
+    this.activeMicId.set(settings.microphoneDeviceId || '');
     this.phase.set('connecting');
     this.isLoading = true;
     this.errorMessage = '';
@@ -552,6 +578,7 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
 
       this.phase.set('in-call');
       void this.updateBackgroundBlurSupport();
+      void this.loadAudioDevices();
       if (this.appointmentId) {
         this.incomingCallService.setActiveCall(this.appointmentId);
       }
@@ -610,15 +637,87 @@ export class VideoConsultationPage implements OnInit, OnDestroy {
     try {
       await this.videoCallService.toggleCamera();
     } catch (error) {
-      this.showToast(this.t.instant('videoConsultation.failedToggleCamera'));
+      this.showToast(
+        error instanceof Error && error.message
+          ? error.message
+          : this.t.instant('videoConsultation.failedToggleCamera')
+      );
     }
   }
 
   async toggleMicrophone(): Promise<void> {
     try {
       await this.videoCallService.toggleMicrophone();
+      void this.loadAudioDevices();
     } catch (error) {
-      this.showToast(this.t.instant('videoConsultation.failedToggleMic'));
+      void this.loadAudioDevices();
+      this.showToast(
+        error instanceof Error && error.message
+          ? error.message
+          : this.t.instant('videoConsultation.failedToggleMic')
+      );
+    }
+  }
+
+  toggleSettingsMenu(): void {
+    const next = !this.showSettingsMenu();
+    this.showSettingsMenu.set(next);
+    if (next) {
+      void this.loadAudioDevices();
+    }
+  }
+
+  closeSettingsMenu(): void {
+    this.showSettingsMenu.set(false);
+  }
+
+  qualityBadgeLabel(): string {
+    const state = this.videoQualityState();
+    const effectiveShort = getVideoQualitySpec(state.effective).shortLabel;
+    return state.selected === 'auto' ? `Auto (${effectiveShort})` : effectiveShort;
+  }
+
+  async selectVideoQuality(preset: VideoQualityPreset): Promise<void> {
+    this.showSettingsMenu.set(false);
+    try {
+      await this.videoCallService.setVideoQuality(preset);
+    } catch {
+      // Handled smoothly inside LiveKitService/MediasoupService
+    }
+  }
+
+  async selectMicrophone(deviceId: string): Promise<void> {
+    this.showSettingsMenu.set(false);
+    try {
+      await this.videoCallService.switchMicrophone(deviceId);
+      this.activeMicId.set(deviceId);
+      if (!this.isMicrophoneEnabled) {
+        await this.videoCallService.enableMicrophone(true);
+      }
+    } catch (error) {
+      this.showToast(
+        error instanceof Error && error.message
+          ? error.message
+          : this.t.instant('videoConsultation.failedToggleMic')
+      );
+    }
+  }
+
+  toggleSpeaker(): void {
+    this.isSpeakerOn = !this.isSpeakerOn;
+    this.cdr.markForCheck();
+  }
+
+  private async loadAudioDevices(): Promise<void> {
+    try {
+      const devices = await this.mediaDeviceService.enumerateDevices();
+      this.microphones.set(devices.microphones);
+      if (!this.activeMicId() && devices.microphones.length > 0) {
+        this.activeMicId.set(devices.microphones[0].deviceId);
+      }
+      this.cdr.markForCheck();
+    } catch {
+      // Ignore if enumerateDevices is unavailable
     }
   }
 
