@@ -34,7 +34,11 @@ DO_SETUP_VM=""      # yes | no
 DO_HOST_NGINX=""    # yes | no
 DO_TLS=""           # yes | no
 DO_FIREWALL=""      # yes | no
+CLI_DOMAIN=""
+CLI_LIVEKIT_DOMAIN=""
+CLI_ADMIN_EMAIL=""
 RECONFIGURE="no"
+ENV_DOMAIN_CHANGED="no"
 SKIP_PULL="no"
 AUTO_YES="no"
 IS_FRESH_DB="no"
@@ -80,6 +84,9 @@ Options:
   --branch <name>       Branch to pull and deploy (default: current branch)
   --skip-pull           Skip git pull and deploy the code already on disk
   --reconfigure         Re-prompt for domain, LiveKit, admin email, and SMTP
+  --domain <host>       Set primary domain or IP non-interactively (implies --reconfigure)
+  --livekit-domain <h>  Set LiveKit subdomain (default: lk.<domain>)
+  --admin-email <email> Set initial/superuser email address
   --setup-vm            Install missing OS packages/Docker & configure Nginx/UFW
   --no-setup-vm         Skip OS package installation and host Nginx/TLS/UFW setup
   --tls                 Attempt Let's Encrypt HTTPS certificate setup via Certbot
@@ -116,8 +123,11 @@ parse_args() {
       --repo)        REPO_INPUT="${2:?--repo requires a value}"; shift 2 ;;
       --branch)      BRANCH="${2:?--branch requires a value}"; shift 2 ;;
       --skip-pull)   SKIP_PULL="yes"; shift ;;
-      --reconfigure) RECONFIGURE="yes"; shift ;;
-      --setup-vm)    DO_SETUP_VM="yes"; shift ;;
+      --reconfigure)      RECONFIGURE="yes"; shift ;;
+      --domain)           CLI_DOMAIN="${2:?--domain requires a value}"; RECONFIGURE="yes"; shift 2 ;;
+      --livekit-domain)   CLI_LIVEKIT_DOMAIN="${2:?--livekit-domain requires a value}"; RECONFIGURE="yes"; shift 2 ;;
+      --admin-email)      CLI_ADMIN_EMAIL="${2:?--admin-email requires a value}"; RECONFIGURE="yes"; shift 2 ;;
+      --setup-vm)         DO_SETUP_VM="yes"; shift ;;
       --no-setup-vm) DO_SETUP_VM="no"; DO_HOST_NGINX="no"; DO_TLS="no"; DO_FIREWALL="no"; shift ;;
       --tls)         DO_TLS="yes"; shift ;;
       --no-tls)      DO_TLS="no"; shift ;;
@@ -481,16 +491,59 @@ ensure_env_config() {
 
   # First-run or --reconfigure interactive domain/admin/SMTP setup
   if [ "${had_env}" = "no" ] || [ "${RECONFIGURE}" = "yes" ]; then
+    [ "${RECONFIGURE}" = "yes" ] && ENV_DOMAIN_CHANGED="yes"
     local detected_ip default_domain domain_input lk_host admin_email_input admin_pw_input use_nginx
     detected_ip="$(detect_public_ip)"
-    default_domain="${TENANT_PRIMARY_DOMAIN:-}"
+    default_domain="${CLI_DOMAIN:-${TENANT_PRIMARY_DOMAIN:-}}"
     if [ -z "${default_domain}" ] || [ "${default_domain}" = "sukoon.campus-nexus.online" ]; then
       default_domain="${detected_ip}"
     fi
 
-    if [ "${AUTO_YES}" != "yes" ] && [ -t 0 ]; then
+    if [ -n "${CLI_DOMAIN}" ]; then
+      domain_input="${CLI_DOMAIN}"
+      if is_ipv4_or_local "${domain_input}"; then
+        DO_HOST_NGINX="${DO_HOST_NGINX:-yes}"
+        DO_TLS="no"
+        if [ "${DO_HOST_NGINX}" = "yes" ]; then
+          set_env_var "${env_file}" "GATEWAY_BIND" "127.0.0.1"
+          set_env_var "${env_file}" "GATEWAY_PORT" "8090"
+          set_env_var "${env_file}" "PRACTITIONER_BASE_URL" "http://${domain_input}/counsellor"
+          set_env_var "${env_file}" "PATIENT_BASE_URL" "http://${domain_input}/student"
+          set_env_var "${env_file}" "BACKEND_BASE_URL" "http://${domain_input}"
+          set_env_var "${env_file}" "CSRF_TRUSTED_ORIGINS" "http://${domain_input}"
+        else
+          set_env_var "${env_file}" "GATEWAY_BIND" "0.0.0.0"
+          set_env_var "${env_file}" "GATEWAY_PORT" "8090"
+          set_env_var "${env_file}" "PRACTITIONER_BASE_URL" "http://${domain_input}:8090/counsellor"
+          set_env_var "${env_file}" "PATIENT_BASE_URL" "http://${domain_input}:8090/student"
+          set_env_var "${env_file}" "BACKEND_BASE_URL" "http://${domain_input}:8090"
+          set_env_var "${env_file}" "CSRF_TRUSTED_ORIGINS" "http://${domain_input}:8090"
+        fi
+        set_env_var "${env_file}" "TENANT_PRIMARY_DOMAIN" "${domain_input}"
+        set_env_var "${env_file}" "LIVEKIT_URL" "http://${domain_input}:7880"
+        set_env_var "${env_file}" "ALLOWED_HOSTS" "${domain_input},localhost,127.0.0.1"
+      else
+        lk_host="${CLI_LIVEKIT_DOMAIN:-lk.${domain_input}}"
+        DO_HOST_NGINX="${DO_HOST_NGINX:-yes}"
+        set_env_var "${env_file}" "TENANT_PRIMARY_DOMAIN" "${domain_input}"
+        set_env_var "${env_file}" "GATEWAY_BIND" "127.0.0.1"
+        set_env_var "${env_file}" "GATEWAY_PORT" "8090"
+        set_env_var "${env_file}" "PRACTITIONER_BASE_URL" "https://${domain_input}/counsellor"
+        set_env_var "${env_file}" "PATIENT_BASE_URL" "https://${domain_input}/student"
+        set_env_var "${env_file}" "BACKEND_BASE_URL" "https://${domain_input}"
+        set_env_var "${env_file}" "LIVEKIT_URL" "https://${lk_host}"
+        set_env_var "${env_file}" "CSRF_TRUSTED_ORIGINS" "https://${domain_input},http://${domain_input}"
+        set_env_var "${env_file}" "ALLOWED_HOSTS" "${domain_input},localhost,127.0.0.1"
+      fi
+      if [ -n "${CLI_ADMIN_EMAIL}" ]; then
+        set_env_var "${env_file}" "SUPERUSER_EMAIL" "${CLI_ADMIN_EMAIL}"
+      fi
+      ENV_DOMAIN_CHANGED="yes"
+      changed=1
+    elif [ "${AUTO_YES}" != "yes" ] && [ -t 0 ]; then
       header "Initial Server & Domain Configuration"
-      echo "${C_DIM}Enter a DNS domain (for HTTPS via Nginx + Certbot) or your VM IP (${detected_ip}) for HTTP.${C_RESET}"
+      echo "${C_DIM}Enter a DNS domain (recommended for HTTPS + WebRTC calls, e.g. sukoon.campus-nexus.online)${C_RESET}"
+      echo "${C_DIM}or use this VM's public IP (${detected_ip}) for HTTP-only testing.${C_RESET}"
       domain_input="$(ask_text "Primary domain or VM IP" "${default_domain}")"
 
       if is_ipv4_or_local "${domain_input}"; then
@@ -1042,7 +1095,7 @@ ensure_infra() {
 }
 
 run_migrations() {
-  if [ "${DO_MIGRATE}" != "yes" ] && [ "${DO_BOOTSTRAP}" != "yes" ]; then
+  if [ "${DO_MIGRATE}" != "yes" ] && [ "${DO_BOOTSTRAP}" != "yes" ] && [ "${ENV_DOMAIN_CHANGED}" != "yes" ]; then
     return 0
   fi
 
@@ -1054,14 +1107,14 @@ run_migrations() {
     success "Database migrations finished."
   fi
 
-  if [ "${DO_BOOTSTRAP}" = "yes" ]; then
-    if [ "${DO_MIGRATE}" != "yes" ]; then
+  if [ "${DO_BOOTSTRAP}" = "yes" ] || [ "${ENV_DOMAIN_CHANGED}" = "yes" ]; then
+    if [ "${DO_MIGRATE}" != "yes" ] && [ "${IS_FRESH_DB}" = "yes" ]; then
       error "Tenant provisioning requires migrations. Use --migrate with --bootstrap."
       exit 1
     fi
-    header "Running first-time tenant provisioning"
+    header "Syncing tenant domains and provisioning"
     "${DC[@]}" run --rm --no-deps -T provision < /dev/null
-    success "Tenant bootstrap finished."
+    success "Tenant domain sync finished."
   fi
 }
 
@@ -1080,14 +1133,18 @@ launch_services() {
       "${DC[@]}" up "${wait_flags[@]}" patient practitioner gateway
       ;;
     config)
-      "${DC[@]}" up "${wait_flags[@]}" --no-deps --force-recreate gateway
+      if [ "${ENV_DOMAIN_CHANGED}" = "yes" ]; then
+        "${DC[@]}" up "${wait_flags[@]}" --force-recreate api celery scheduler gateway
+      else
+        "${DC[@]}" up "${wait_flags[@]}" --no-deps --force-recreate gateway
+      fi
       ;;
   esac
   success "Services are ready."
 }
 
 sync_runtime() {
-  if [ "${SCOPE}" != "all" ] && [ "${SCOPE}" != "backend" ] && [ "${DO_BOOTSTRAP}" != "yes" ]; then
+  if [ "${SCOPE}" != "all" ] && [ "${SCOPE}" != "backend" ] && [ "${DO_BOOTSTRAP}" != "yes" ] && [ "${ENV_DOMAIN_CHANGED}" != "yes" ]; then
     return 0
   fi
   ensure_infra
@@ -1231,7 +1288,18 @@ configure_tls() {
   header "Provisioning HTTPS TLS certificate with Certbot"
   local email="${SUPERUSER_EMAIL:-admin@${domain}}"
   if run_root certbot --nginx --non-interactive --agree-tos --email "${email}" --redirect "${cert_args[@]}"; then
-    success "HTTPS TLS certificate installed for ${domain}."
+    success "HTTPS TLS certificate installed for ${cert_args[*]// -d / }."
+  elif [ -n "${lk_host}" ] && [ "${lk_host}" != "${domain}" ] && ! is_ipv4_or_local "${lk_host}"; then
+    warn "Combined Certbot check failed (often because ${lk_host} DNS is not pointing to this VM yet). Trying ${domain} alone..."
+    if run_root certbot --nginx --non-interactive --agree-tos --email "${email}" --redirect -d "${domain}"; then
+      success "HTTPS TLS certificate installed for ${domain}."
+      warn "Once ${lk_host} DNS points to this VM, run:"
+      warn "  sudo certbot --nginx --agree-tos -m ${email} --redirect -d ${lk_host}"
+    else
+      warn "Certbot could not issue a certificate yet (DNS may not point to this VM)."
+      warn "HTTP is still active. Once DNS A-records point here, run:"
+      warn "  sudo certbot --nginx --agree-tos -m ${email} --redirect ${cert_args[*]}"
+    fi
   else
     warn "Certbot could not issue a certificate yet (DNS may not point to this VM)."
     warn "HTTP is still active. Once DNS A-records point here, run:"
