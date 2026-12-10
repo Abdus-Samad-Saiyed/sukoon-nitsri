@@ -269,8 +269,13 @@ export class AddEditPatient implements OnInit, OnDestroy {
   private isMethodSatisfied(method: string, hasEmail: boolean, hasPhone: boolean): boolean {
     if (method === CommunicationMethodEnum.EMAIL) return hasEmail;
     if (method === CommunicationMethodEnum.SMS || method === CommunicationMethodEnum.WHATSAPP) return hasPhone;
-    // Manual and push are only fallbacks while no channel has been entered.
-    return !hasEmail && !hasPhone;
+    // Manual stays valid when no automated email/SMS provider covers the entered fields.
+    const hasConfiguredEmail = hasEmail && this.availableCommunicationMethods.includes(CommunicationMethodEnum.EMAIL);
+    const hasConfiguredPhone = hasPhone && (
+      this.availableCommunicationMethods.includes(CommunicationMethodEnum.SMS) ||
+      this.availableCommunicationMethods.includes(CommunicationMethodEnum.WHATSAPP)
+    );
+    return !hasConfiguredEmail && !hasConfiguredPhone;
   }
 
   private pickDefaultMethod(hasEmail: boolean, hasPhone: boolean): string {
@@ -279,7 +284,7 @@ export class AddEditPatient implements OnInit, OnDestroy {
     if (hasEmail && supports(CommunicationMethodEnum.EMAIL)) return CommunicationMethodEnum.EMAIL;
     if (hasPhone && supports(CommunicationMethodEnum.SMS)) return CommunicationMethodEnum.SMS;
     if (hasPhone && supports(CommunicationMethodEnum.WHATSAPP)) return CommunicationMethodEnum.WHATSAPP;
-    if (!hasEmail && !hasPhone && supports(CommunicationMethodEnum.MANUAL)) return CommunicationMethodEnum.MANUAL;
+    if (supports(CommunicationMethodEnum.MANUAL)) return CommunicationMethodEnum.MANUAL;
     return '';
   }
 

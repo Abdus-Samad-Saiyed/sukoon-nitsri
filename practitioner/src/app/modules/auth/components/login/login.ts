@@ -59,6 +59,7 @@ export class Login implements OnInit {
   openIdEnabled = false;
   openIdProviderName = '';
   disablePasswordLogin = false;
+  emailConfigured = true;
   private router = inject(Router);
   private route = inject(ActivatedRoute);
   private titleService = inject(Title);
@@ -89,6 +90,13 @@ export class Login implements OnInit {
         this.openIdEnabled = config.enabled;
         this.openIdProviderName = config.provider_name || 'OpenID';
         this.disablePasswordLogin = config.disable_password_login || false;
+        const commMethods: string[] = Array.isArray(config.communication_methods)
+          ? config.communication_methods
+          : [];
+        this.emailConfigured =
+          config.email_configured !== undefined
+            ? !!config.email_configured
+            : commMethods.includes('email');
         if (config.branding) {
           this.titleService.setTitle(config.branding);
         }

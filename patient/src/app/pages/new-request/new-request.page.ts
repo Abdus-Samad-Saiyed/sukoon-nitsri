@@ -307,6 +307,19 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     }
   }
 
+  skipDoctor(): void {
+    const reason = this.selectedReason();
+    if (reason && reason.skip_doctor_selection) {
+      this.selectedDoctor.set(null);
+      this.loadAvailableSlots(reason.id);
+      this.currentStep.set(3);
+    }
+  }
+
+  private formatSlotIstIso(slot: Slot): string {
+    return `${slot.date}T${slot.start_time}+05:30`;
+  }
+
   isDoctorSelected(doctor: Doctor): boolean {
     const selected = this.selectedDoctor();
     if (!selected || !doctor) {
@@ -318,7 +331,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   getDoctorFullName(doctor: Doctor): string {
-    return `${doctor.first_name} ${doctor.last_name}`.trim();
+    return `${doctor.first_name || ''} ${doctor.last_name || ''}`.trim() || doctor.email || 'Campus Counsellor';
   }
 
   loadAvailableSlots(reasonId: number): void {
@@ -338,8 +351,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
         next: (slots) => {
           const now = Date.now();
           const upcomingSlots = slots.filter(slot => {
-            const slotIso = `${slot.date}T${slot.start_time}+05:30`;
-            return new Date(slotIso).getTime() > now;
+            return new Date(this.formatSlotIstIso(slot)).getTime() > now;
           });
           this.availableSlots.set(upcomingSlots);
           this.isLoading.set(false);
@@ -439,7 +451,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       comment?: string;
     } = {
       reason_id: reason.id,
-      expected_at: `${slot.date}T${slot.start_time}+05:30`,
+      expected_at: this.formatSlotIstIso(slot),
       expected_with_id: (doctor as any).pk ?? doctor.id,
     };
 
@@ -628,7 +640,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
 
     let expectedAt: string;
     if (slot) {
-      expectedAt = `${slot.date}T${slot.start_time}+05:30`;
+      expectedAt = this.formatSlotIstIso(slot);
     } else {
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);

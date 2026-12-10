@@ -521,13 +521,18 @@ class WebPushSubscriptionSerializer(serializers.ModelSerializer):
     class Meta:
         model = WebPushSubscription
         fields = ["id", "endpoint", "p256dh", "auth", "browser"]
+        extra_kwargs = {
+            # Re-subscribing the same browser (or switching accounts in one browser)
+            # updates the existing row in create() instead of failing with a 400.
+            "endpoint": {"validators": []},
+        }
 
     def create(self, validated_data):
         user = self.context["request"].user
         subscription, _ = WebPushSubscription.objects.update_or_create(
-            user=user,
             endpoint=validated_data["endpoint"],
             defaults={
+                "user": user,
                 "p256dh": validated_data["p256dh"],
                 "auth": validated_data["auth"],
                 "browser": validated_data.get("browser", ""),

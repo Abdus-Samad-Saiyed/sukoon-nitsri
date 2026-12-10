@@ -73,6 +73,8 @@ export interface IOpenIDConfig {
   primary_color_patient: string | null;
   primary_color_practitioner: string | null;
   communication_methods: string[];
+  email_configured?: boolean;
+  sms_configured?: boolean;
   /** Region for national numbers; empty means only +XX is accepted. */
   default_phone_region: string;
   consultation_auto_delete_hours: number;

@@ -1591,7 +1591,12 @@ class RequestSerializer(CustomFieldsMixin, serializers.ModelSerializer):
 
         if expected_with_id:
             try:
-                expected_with = User.objects.get(id=expected_with_id)
+                expected_with = User.objects.get(
+                    id=expected_with_id,
+                    is_practitioner=True,
+                    is_active=True,
+                    is_superuser=False,
+                )
                 validated_data["expected_with"] = expected_with
             except User.DoesNotExist:
                 raise serializers.ValidationError(

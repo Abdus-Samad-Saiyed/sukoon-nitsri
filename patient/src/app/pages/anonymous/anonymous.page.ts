@@ -15,11 +15,20 @@ export class AnonymousPage implements OnInit {
   private authService = inject(AuthService);
   private navCtrl = inject(NavController);
   readonly existingSessionAvailable = signal(false);
+  readonly namedSessionAvailable = signal(false);
+  readonly namedUserEmail = signal('');
+  readonly switchingSession = signal(false);
 
   async ngOnInit(): Promise<void> {
     await this.authService.authReady;
-    if (this.authService.isAuthenticatedValue && this.authService.currentUserValue?.temporary) {
+    const currentUser = this.authService.currentUserValue;
+    if (this.authService.isAuthenticatedValue && currentUser?.temporary) {
       this.existingSessionAvailable.set(true);
+      return;
+    }
+    if (this.authService.isAuthenticatedValue && currentUser && !currentUser.temporary) {
+      this.namedUserEmail.set(currentUser.email || 'your campus account');
+      this.namedSessionAvailable.set(true);
       return;
     }
 
@@ -31,5 +40,19 @@ export class AnonymousPage implements OnInit {
 
   continueExistingSession(): void {
     void this.navCtrl.navigateRoot('/home');
+  }
+
+  async switchToAnonymous(): Promise<void> {
+    if (this.switchingSession()) return;
+    this.switchingSession.set(true);
+    try {
+      await this.authService.logout();
+      await this.navCtrl.navigateRoot('/new-request', {
+        queryParams: { anonymous: '1' },
+        replaceUrl: true,
+      });
+    } finally {
+      this.switchingSession.set(false);
+    }
   }
 }

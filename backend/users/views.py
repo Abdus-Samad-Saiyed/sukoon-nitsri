@@ -1859,6 +1859,13 @@ class AppConfigView(APIView):
             .values_list("communication_method", flat=True)
             .distinct()
         )
+        email_configured = bool(
+            (getattr(settings, "EMAIL_HOST", "") or "").strip()
+            and "email" in communication_methods
+        )
+        sms_configured = any(
+            method in communication_methods for method in ("sms", "whatsapp")
+        )
 
         # Whether this instance is certified by Iabsis (valid, non-expired
         # signature matching this host). The patient web app only offers to
@@ -1882,6 +1889,8 @@ class AppConfigView(APIView):
                 "primary_color_practitioner": main_org.primary_color_practitioner if main_org else None,
                 "languages": languages,
                 "communication_methods": communication_methods,
+                "email_configured": email_configured,
+                "sms_configured": sms_configured,
                 # Region used to read a number typed in national format. Empty
                 # means only the international +XX notation is accepted, which
                 # the front-ends must know to stop offering an SMS invite for a

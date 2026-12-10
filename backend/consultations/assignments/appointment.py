@@ -29,7 +29,7 @@ class AssignmentHandler(BaseAssignmentHandler):
         # Find available doctor
         doctor = self._find_available_doctor()
         if not doctor:
-            raise Exception("Unable to find doctor")
+            raise AssignmentException("Unable to find an available counsellor.")
 
         # Create consultation
         self.request.consultation = self._create_consultation()
@@ -66,9 +66,12 @@ class AssignmentHandler(BaseAssignmentHandler):
                 specialities=self.request.reason.speciality,
                 is_practitioner=True,
                 is_active=True,
-            )
+            ).exclude(is_superuser=True)
         else:
-            doctors = User.objects.filter(is_practitioner=True, is_active=True)
+            doctors = User.objects.filter(
+                is_practitioner=True,
+                is_active=True,
+            ).exclude(is_superuser=True)
 
         if not doctors.exists():
             return None

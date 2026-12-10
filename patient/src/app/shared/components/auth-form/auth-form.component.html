@@ -96,7 +96,7 @@
       }
 
 
-      @if (!passwordLoginDisabled) {
+      @if (canResetPassword) {
         <div class="forgot-password">
           <button type="button" (click)="onForgotPassword()" class="link-text">
             {{ 'login.forgotPassword' | translate }}
@@ -114,25 +114,27 @@
       </ion-button>
     </form>
 
-    <div class="separator">
-      <span>{{ 'login.or' | translate }}</span>
-    </div>
+    @if (canSendVerificationCode) {
+      <div class="separator">
+        <span>{{ 'login.or' | translate }}</span>
+      </div>
 
-    <ion-button
-      expand="block"
-      shape="round"
-      fill="outline"
-      (click)="sendCode()"
-      [disabled]="isLoading"
-      class="code-button">
-      @if (isLoading) {
-        <ion-spinner name="crescent" class="button-spinner"></ion-spinner>
-        {{ 'login.sendingCode' | translate }}
-      } @else {
-        <ion-icon name="mail-outline" slot="start" aria-hidden="true"></ion-icon>
-        {{ 'login.sendCode' | translate }}
-      }
-    </ion-button>
+      <ion-button
+        expand="block"
+        shape="round"
+        fill="outline"
+        (click)="sendCode()"
+        [disabled]="isLoading"
+        class="code-button">
+        @if (isLoading) {
+          <ion-spinner name="crescent" class="button-spinner"></ion-spinner>
+          {{ 'login.sendingCode' | translate }}
+        } @else {
+          <ion-icon name="mail-outline" slot="start" aria-hidden="true"></ion-icon>
+          {{ 'login.sendCode' | translate }}
+        }
+      </ion-button>
+    }
   </div>
 }
 

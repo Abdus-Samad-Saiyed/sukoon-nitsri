@@ -290,7 +290,7 @@
                     @if (consultation()!.beneficiary!.is_practitioner) {
                       <span class="practitioner-tag">
                         <app-svg
-                          src="stethoscope"
+                          src="user"
                           [svgStyle]="{'width.px': 12, 'height.px': 12, 'color': 'var(--primary-500)'}">
                         </app-svg>
                         <span>{{ 'patients.practitioner' | translate }}</span>
@@ -330,7 +330,7 @@
                     @if (consultation()!.created_by.is_practitioner) {
                       <span class="practitioner-tag">
                         <app-svg
-                          src="stethoscope"
+                          src="user"
                           [svgStyle]="{'width.px': 12, 'height.px': 12, 'color': 'var(--primary-500)'}">
                         </app-svg>
                         <span>{{ 'patients.practitioner' | translate }}</span>
@@ -366,7 +366,7 @@
                     @if (consultation()!.owned_by!.is_practitioner) {
                       <span class="practitioner-tag">
                         <app-svg
-                          src="stethoscope"
+                          src="user"
                           [svgStyle]="{'width.px': 12, 'height.px': 12, 'color': 'var(--primary-500)'}">
                         </app-svg>
                         <span>{{ 'patients.practitioner' | translate }}</span>

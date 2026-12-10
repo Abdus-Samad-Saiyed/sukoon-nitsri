@@ -91,7 +91,7 @@ try {
   await api('/api/health/', 200);
   const config = await api('/api/config/', 200);
   assert.equal(config.anonymous_booking_enabled, true);
-  assert.equal(config.enable_patient_password_login, false);
+  assert.equal(config.enable_patient_password_login, true);
   await api('/api/reasons/', 401);
   const reasons = await api('/api/reasons/?anonymous=1', 200);
   assert.deepEqual(reasons.map(reason => reason.name).sort(), ['Call session', 'Chat session']);
@@ -110,8 +110,8 @@ try {
   await api('/api/auth/login/', 403, { body: login(student) });
   staff = await api('/api/auth/login/', 200, { body: login(counsellor) });
   assert(staff.access);
-  const blocked = await api('/api/auth/login/', 403, { body: { email: student, password } });
-  assert.match(blocked.detail, /email or SMS code/);
+  const studentLogin = await api('/api/auth/login/', 200, { body: { email: student, password } });
+  assert(studentLogin.access);
   console.log('Health, anonymous discovery and role login policy passed');
 
   async function openCounsellor(email) {

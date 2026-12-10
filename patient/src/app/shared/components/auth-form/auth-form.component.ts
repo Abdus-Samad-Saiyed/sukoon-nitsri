@@ -89,6 +89,8 @@ export class AuthFormComponent implements OnInit, OnChanges, OnDestroy {
   // Whether patients may authenticate with a password at all. Off by default:
   // they receive an email/SMS code instead.
   patientPasswordLoginEnabled = false;
+  emailConfigured = true;
+  smsConfigured = true;
 
   isLoading = false;
   isResending = false;
@@ -159,6 +161,15 @@ export class AuthFormComponent implements OnInit, OnChanges, OnDestroy {
     return this.patientPasswordLoginEnabled && !this.passwordLoginDisabled;
   }
 
+  /** OTP login / password reset require at least one configured delivery channel. */
+  get canSendVerificationCode(): boolean {
+    return this.emailConfigured || this.smsConfigured;
+  }
+
+  get canResetPassword(): boolean {
+    return !this.passwordLoginDisabled && this.emailConfigured;
+  }
+
   ngOnInit(): void {
     if (this.initialIdentifier) {
       this.identifierForm.patchValue({ identifier: this.initialIdentifier });
@@ -173,6 +184,17 @@ export class AuthFormComponent implements OnInit, OnChanges, OnDestroy {
             !!config.registration_enabled && !config.force_temporary_patients;
           this.passwordLoginDisabled = !!config.force_temporary_patients;
           this.patientPasswordLoginEnabled = !!config.enable_patient_password_login;
+          const commMethods: string[] = Array.isArray(config.communication_methods)
+            ? config.communication_methods
+            : [];
+          this.emailConfigured =
+            config.email_configured !== undefined
+              ? !!config.email_configured
+              : commMethods.includes('email');
+          this.smsConfigured =
+            config.sms_configured !== undefined
+              ? !!config.sms_configured
+              : commMethods.some(m => m === 'sms' || m === 'whatsapp');
           this.identifierForm
             .get('identifier')
             ?.addValidators(identifierValidator(config.default_phone_region));
@@ -212,6 +234,8 @@ export class AuthFormComponent implements OnInit, OnChanges, OnDestroy {
     if (this.canUsePasswordLogin && this.identifier.includes('@')) {
       this.step = 'credentials';
       setTimeout(() => this.passwordInput?.setFocus(), 300);
+    } else if (!this.canSendVerificationCode) {
+      void this.showError(this.t.instant('login.useEmailPassword'));
     } else {
       this.sendCode();
     }

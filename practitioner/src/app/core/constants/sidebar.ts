@@ -12,7 +12,7 @@ export const MenuItems: Sidebar[] = [
     name: 'sidebar.consultations',
     subtitle: 'sidebar.consultationsSubtitle',
     path: `/${RoutePaths.CONSULTATIONS}`,
-    icon: 'stethoscope.svg',
+    icon: 'message-circle.svg',
   },
   {
     name: 'sidebar.appointments',

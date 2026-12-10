@@ -75,10 +75,33 @@
       margin: 0 0 6px;
     }
 
+    .banner-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
     .existing-btn {
       background: #0e7490;
       color: #ffffff;
       border: none;
+      border-radius: 7px;
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+
+      &:disabled {
+        opacity: 0.65;
+        cursor: wait;
+      }
+    }
+
+    .secondary-btn {
+      background: #ffffff;
+      color: #0e7490;
+      border: 1px solid #0e7490;
       border-radius: 7px;
       padding: 6px 12px;
       font-size: 0.82rem;

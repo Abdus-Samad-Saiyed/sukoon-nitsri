@@ -280,7 +280,9 @@ class Command(BaseCommand):
     def _sync_superuser(self, email, password, reset_password):
         user = User.objects.find_by_email(email)
         if user is None:
-            User.objects.create_superuser(email, password)
+            User.objects.create_superuser(
+                email, password, first_name="Sukoon", last_name="Admin"
+            )
             self.stdout.write(self.style.SUCCESS(f"Superuser {email} created"))
             return
 

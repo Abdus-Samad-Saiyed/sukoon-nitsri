@@ -93,7 +93,7 @@
                 </button>
               }
             </div>
-            @if (doctors().length === 0) {
+            @if (!isLoading() && doctors().length === 0) {
               <div class="empty-state">
                 <ion-icon name="information-circle-outline" aria-hidden="true"></ion-icon>
                 <span>{{ 'newRequest.noDoctors' | translate }}</span>
@@ -103,6 +103,10 @@
               @if (selectedDoctor()) {
                 <button class="primary-action" (click)="proceedWithDoctor()">
                   {{ 'newRequest.continueWithDoctor' | translate }}
+                </button>
+              } @else if (selectedReason()?.skip_doctor_selection) {
+                <button class="primary-action" (click)="skipDoctor()">
+                  {{ 'newRequest.skipDoctor' | translate }}
                 </button>
               }
             </div>

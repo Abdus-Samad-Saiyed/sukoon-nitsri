@@ -84,7 +84,7 @@ export class OnboardingPage implements OnInit, OnDestroy {
   preferredLanguage = '';
   communicationMethod = 'email';
   mobilePhoneNumber = '';
-  timezone = 'Asia/Kolkata';
+  timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
 
   requiresPassphrase = signal(false);
   encryptionPassphrase = '';
@@ -113,7 +113,10 @@ export class OnboardingPage implements OnInit, OnDestroy {
         user.preferred_language || this.t.currentLanguage();
       this.communicationMethod = user.communication_method || 'email';
       this.mobilePhoneNumber = user.mobile_phone_number || '';
-      this.timezone = 'Asia/Kolkata';
+      this.timezone =
+        user.timezone ||
+        Intl.DateTimeFormat().resolvedOptions().timeZone ||
+        'Asia/Kolkata';
       const config = await firstValueFrom(this.authService.getConfig());
       if (config?.communication_methods) {
         this.communicationMethods = config.communication_methods;

@@ -28,6 +28,7 @@ SCOPE=""            # all | backend | frontend | config
 DO_BACKUP=""        # yes | no
 DO_MIGRATE=""       # yes | no
 DO_BOOTSTRAP=""     # yes | no
+DO_SEED_DEMO=""     # yes | no
 NO_CACHE=""         # yes | no
 DO_PRUNE=""         # yes | no
 DO_SETUP_VM=""      # yes | no
@@ -43,6 +44,7 @@ SKIP_PULL="no"
 AUTO_YES="no"
 IS_FRESH_DB="no"
 GENERATED_ADMIN_PW=""
+DEMO_ACCOUNT_PW=""
 
 DC=(docker compose)
 DOCKER_CMD=(docker)
@@ -101,6 +103,8 @@ Options:
   --migrate             Run Django database migrations before starting app
   --no-migrate          Skip Django database migrations
   --bootstrap           Run first-time tenant setup (auto-enabled on fresh DB)
+  --seed-demo           Seed starter NITSRI counsellors & student demo accounts
+  --no-seed-demo        Do not seed demo counsellor/student accounts
   --no-cache            Clean rebuild without Docker layer cache (slower)
   --prune               Remove old unused Docker images after deploy
   --no-prune            Keep old Docker images after deploy
@@ -137,6 +141,8 @@ parse_args() {
       --migrate)     DO_MIGRATE="yes"; shift ;;
       --no-migrate)  DO_MIGRATE="no"; shift ;;
       --bootstrap)   DO_BOOTSTRAP="yes"; shift ;;
+      --seed-demo)   DO_SEED_DEMO="yes"; shift ;;
+      --no-seed-demo) DO_SEED_DEMO="no"; shift ;;
       --no-cache)    NO_CACHE="yes"; shift ;;
       --prune)       DO_PRUNE="yes"; shift ;;
       --no-prune)    DO_PRUNE="no"; shift ;;
@@ -878,6 +884,10 @@ prompt_options() {
       DO_BOOTSTRAP="$(ask_yes_no "Run first-time tenant provisioning?" "${IS_FRESH_DB}")"
     fi
 
+    if [ -z "${DO_SEED_DEMO}" ] && ( [ "${SCOPE}" = "all" ] || [ "${SCOPE}" = "backend" ] || [ "${DO_BOOTSTRAP}" = "yes" ] ); then
+      DO_SEED_DEMO="$(ask_yes_no "Seed starter NITSRI counsellor & student accounts (ananya/aarav/kavita/student1)?" "${IS_FRESH_DB}")"
+    fi
+
     if [ -z "${DO_HOST_NGINX}" ] && [ "${DO_SETUP_VM}" != "no" ] && is_ubuntu_or_debian; then
       DO_HOST_NGINX="$(ask_yes_no "Configure host Nginx reverse proxy (/etc/nginx/sites-available/sukoon)?" "yes")"
     fi
@@ -913,6 +923,18 @@ prompt_options() {
     fi
   fi
   DO_BOOTSTRAP="${DO_BOOTSTRAP:-${IS_FRESH_DB}}"
+  DO_SEED_DEMO="${DO_SEED_DEMO:-no}"
+  if [ "${DO_SEED_DEMO}" = "yes" ]; then
+    if [ -n "${SUKOON_DEMO_PASSWORD:-}" ]; then
+      DEMO_ACCOUNT_PW="${SUKOON_DEMO_PASSWORD}"
+    else
+      DEMO_ACCOUNT_PW="$(rand_password 16)"
+      SUKOON_DEMO_PASSWORD="${DEMO_ACCOUNT_PW}"
+      export SUKOON_DEMO_PASSWORD
+      set_env_var "${REPO_DIR}/.env" "SUKOON_DEMO_PASSWORD" "${DEMO_ACCOUNT_PW}"
+      info "Generated SUKOON_DEMO_PASSWORD in .env for seeded demo accounts."
+    fi
+  fi
   if [ -z "${DO_HOST_NGINX}" ]; then
     if [ "${DO_SETUP_VM}" = "no" ]; then DO_HOST_NGINX="no"; else DO_HOST_NGINX="yes"; fi
   fi
@@ -959,6 +981,7 @@ confirm_plan() {
   echo "  Pre-DB backup  : ${DO_BACKUP}"
   echo "  Run migrations : ${DO_MIGRATE}"
   echo "  First-time init: ${DO_BOOTSTRAP}"
+  echo "  Seed demo accts: ${DO_SEED_DEMO}"
   echo "  Host Nginx     : ${DO_HOST_NGINX}"
   echo "  HTTPS Certbot  : ${DO_TLS}"
   echo "  UFW firewall   : ${DO_FIREWALL}"
@@ -1150,7 +1173,11 @@ sync_runtime() {
   ensure_infra
   "${DC[@]}" up -d --wait --wait-timeout 120 livekit
   header "Syncing LiveKit, URLs and Sukoon counselling data"
-  "${DC[@]}" run --rm --no-deps -T sync < /dev/null
+  local sync_args=(python manage.py sync_sukoon --all-tenants --check-livekit)
+  if [ "${DO_SEED_DEMO}" = "yes" ]; then
+    sync_args+=(--seed-demo)
+  fi
+  "${DC[@]}" run --rm --no-deps -T sync "${sync_args[@]}" < /dev/null
 }
 
 configure_host_nginx() {
@@ -1417,8 +1444,17 @@ main() {
   header "Deployment Finished"
   echo "Site URL    : ${proto}://${TENANT_PRIMARY_DOMAIN}${port_suffix}"
   echo "Env file    : ${REPO_DIR}/.env"
-  if [ -n "${GENERATED_ADMIN_PW}" ]; then
-    echo "Admin login : ${SUPERUSER_EMAIL} / ${GENERATED_ADMIN_PW} (saved in .env)"
+  if [ -n "${SUPERUSER_EMAIL:-}" ]; then
+    if [ -n "${GENERATED_ADMIN_PW}" ]; then
+      echo "Admin login : ${SUPERUSER_EMAIL} / ${GENERATED_ADMIN_PW} (saved in .env)"
+    else
+      echo "Admin login : ${SUPERUSER_EMAIL} (password in ${REPO_DIR}/.env -> SUPERUSER_PASSWORD)"
+    fi
+  fi
+  if [ "${DO_SEED_DEMO}" = "yes" ]; then
+    echo "Counsellors : ananya.sharma@nitsri.ac.in | aarav.mehta@nitsri.ac.in | kavita.kaul@nitsri.ac.in"
+    echo "Student     : student1@nitsri.ac.in"
+    echo "Demo pass   : ${DEMO_ACCOUNT_PW:-saved in .env -> SUKOON_DEMO_PASSWORD}"
   fi
   echo "View logs   : ${DC[*]} logs -f --tail=50 api gateway"
   echo "Backup cmd  : ${REPO_DIR}/deploy/scripts/backup-db.sh"

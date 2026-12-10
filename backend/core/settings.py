@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/5.1/ref/settings/
 
 import os
 import sys
+import warnings
 from datetime import timedelta
 from pathlib import Path
 
@@ -93,6 +94,12 @@ elif os.getenv("CLAMD_TCP_ADDR"):
     CLAMD_TCP_ADDR = os.getenv("CLAMD_TCP_ADDR", "127.0.0.1")
 else:
     CLAMD_ENABLED = False
+    warnings.filterwarnings(
+        "ignore",
+        message=r"You are running with DEBUG=False and CLAMD_ENABLED=False\..*",
+        category=UserWarning,
+        module=r"django_clamd\.conf",
+    )
 
 ACCOUNT_MAX_EMAIL_ADDRESSES = 1
 
@@ -887,7 +894,7 @@ CONSTANCE_CONFIG = {
         gettext_noop("Disable password login for counsellors (SSO only)"),
     ),
     "enable_patient_password_login": (
-        False,
+        True,
         gettext_noop(
             "Allow students to use a password in the Student app. With this setting off, students sign in with an email or SMS code."
         ),

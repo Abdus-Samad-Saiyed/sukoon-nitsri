@@ -232,9 +232,14 @@ class ConsultationViewSet(FhirViewSetMixin, CreatedByMixin, viewsets.ModelViewSe
                 specialities=reason.speciality,
                 is_practitioner=True,
                 is_active=True,
+                is_superuser=False,
             )
         else:
-            doctors = User.objects.filter(is_practitioner=True, is_active=True)
+            doctors = User.objects.filter(
+                is_practitioner=True,
+                is_active=True,
+                is_superuser=False,
+            )
         doctors = doctors.select_related("main_organisation").order_by("first_name", "last_name")
         return Response(UserDetailsSerializer(doctors, many=True).data)
 
@@ -1683,11 +1688,13 @@ class ReasonSlotsView(APIView):
                 specialities=reason.speciality,
                 is_practitioner=True,
                 is_active=True,
+                is_superuser=False,
             )
         else:
             practitioners_query = User.objects.filter(
                 is_practitioner=True,
                 is_active=True,
+                is_superuser=False,
             )
         if user_id_filter:
             practitioners_query = practitioners_query.filter(id=user_id_filter)
@@ -2284,9 +2291,14 @@ class ReasonViewSet(viewsets.ReadOnlyModelViewSet):
                 specialities=reason.speciality,
                 is_practitioner=True,
                 is_active=True,
+                is_superuser=False,
             )
         else:
-            doctors = User.objects.filter(is_practitioner=True, is_active=True)
+            doctors = User.objects.filter(
+                is_practitioner=True,
+                is_active=True,
+                is_superuser=False,
+            )
         doctors = doctors.select_related("main_organisation").order_by("first_name", "last_name")
         if is_anonymous_booking_request(request):
             return Response(list(doctors.values("id", "first_name", "last_name")))

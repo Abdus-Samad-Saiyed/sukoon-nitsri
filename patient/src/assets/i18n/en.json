@@ -65,6 +65,7 @@
     "genericError": "An error occurred. Please try again.",
     "identifierPlaceholder": "Email or phone number",
     "identifierRequired": "Enter a valid email address or phone number",
+    "useEmailPassword": "Verification codes are not configured on this server. Sign in with your email address and password.",
     "phoneNeedsCountryCode": "Add your country code, for example +33612345678",
     "showPassword": "Show password",
     "hidePassword": "Hide password",

@@ -399,7 +399,10 @@ class AnonymousSessionView(APIView):
             )
         try:
             expected_with = User.objects.get(
-                pk=int(raw_doctor_id), is_practitioner=True, is_active=True
+                pk=int(raw_doctor_id),
+                is_practitioner=True,
+                is_active=True,
+                is_superuser=False,
             )
         except (ValueError, TypeError, User.DoesNotExist):
             return Response(

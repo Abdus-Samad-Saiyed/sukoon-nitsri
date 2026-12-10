@@ -14,6 +14,19 @@
             </button>
           </div>
           <app-role-switch />
+        } @else if (namedSessionAvailable()) {
+          <div class="existing-banner">
+            <p>You are currently signed in as <strong>{{ namedUserEmail() }}</strong>. Switching to anonymous mode will sign out of this campus account first so your identity is not attached.</p>
+            <div class="banner-actions">
+              <button type="button" class="existing-btn" [disabled]="switchingSession()" (click)="switchToAnonymous()">
+                Switch to Anonymous Session
+              </button>
+              <button type="button" class="secondary-btn" (click)="continueExistingSession()">
+                Return to Student Dashboard
+              </button>
+            </div>
+          </div>
+          <app-role-switch />
         } @else {
           <div role="status">
             <ion-spinner aria-hidden="true" />

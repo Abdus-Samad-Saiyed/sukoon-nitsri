@@ -176,6 +176,20 @@ class AnonymousSessionViewTests(TenantTestCase):
 
     @override_config(anonymous_booking_enabled=True, public_organisations=False)
     def test_anonymous_booking_discovery_is_scoped(self):
+        admin_user = User.objects.create_superuser(email="admin@nitsri.ac.in", password="TestPassword123!")
+        BookingSlot.objects.create(
+            created_by=admin_user,
+            user=admin_user,
+            start_time=timezone.localtime().time().replace(hour=0, minute=0, second=0, microsecond=0),
+            end_time=timezone.localtime().time().replace(hour=23, minute=59, second=0, microsecond=0),
+            monday=True,
+            tuesday=True,
+            wednesday=True,
+            thursday=True,
+            friday=True,
+            saturday=True,
+            sunday=True,
+        )
         other = Reason.objects.create(name="Internal intake", assignment_method="appointment")
         self.assertEqual(self.client.get("/api/reasons/").status_code, 401)
         reasons = self.client.get("/api/reasons/?anonymous=1")
@@ -186,12 +200,16 @@ class AnonymousSessionViewTests(TenantTestCase):
         doctors = self.client.get(f"{reason_url}/doctors/?anonymous=1")
         self.assertEqual(doctors.status_code, 200, doctors.content)
         self.assertIn({"id": self.counsellor.pk, "first_name": "Ananya", "last_name": "Sharma"}, doctors.json())
+        self.assertNotIn(admin_user.pk, [d["id"] for d in doctors.json()])
         self.assertTrue(all(set(doctor) == {"id", "first_name", "last_name"} for doctor in doctors.json()))
 
         slots = self.client.get(f"{reason_url}/slots/?anonymous=1&user_id={self.counsellor.pk}")
         self.assertEqual(slots.status_code, 200, slots.content)
         self.assertTrue(slots.json())
         self.assertTrue(all("user_email" not in slot for slot in slots.json()))
+        admin_slots = self.client.get(f"{reason_url}/slots/?anonymous=1&user_id={admin_user.pk}")
+        self.assertEqual(admin_slots.status_code, 200)
+        self.assertEqual(admin_slots.json(), [])
         for endpoint in ("doctors", "slots"):
             self.assertEqual(self.client.get(f"/api/reasons/{other.pk}/{endpoint}/?anonymous=1").status_code, 404)
 
@@ -345,6 +363,31 @@ class AnonymousSessionViewTests(TenantTestCase):
         self.assertEqual(resp.status_code, 200, resp.content)
         self.assertIn("access", resp.json())
 
+    def test_sync_sukoon_enables_student_password_login(self):
+        student = User.objects.create(
+            email="student-pw@nitsri.ac.in",
+            first_name="Rohan",
+            last_name="Verma",
+            is_practitioner=False,
+            is_active=True,
+        )
+        student.set_password("StrongPass123!")
+        student.save()
+
+        call_command("sync_sukoon", schema=self.tenant.schema_name)
+
+        config_resp = self.client.get("/api/config/")
+        self.assertEqual(config_resp.status_code, 200)
+        self.assertTrue(config_resp.json()["enable_patient_password_login"])
+
+        login_resp = self.client.post(
+            reverse("rest_login"),
+            data={"email": student.email, "password": "StrongPass123!"},
+            content_type="application/json",
+        )
+        self.assertEqual(login_resp.status_code, 200, login_resp.content)
+        self.assertIn("access", login_resp.json())
+
     def test_booked_anonymous_call_appears_on_counsellor_dashboard_and_purges_on_student_close(self):
         slot_iso = (timezone.now() + timedelta(hours=1)).isoformat()
         create_resp = self.client.post(
@@ -382,3 +425,142 @@ class AnonymousSessionViewTests(TenantTestCase):
         self.assertTrue(close_resp.json().get("purged"))
         self.assertFalse(Consultation.objects.filter(pk=cid).exists())
         self.assertFalse(User.objects.filter(pk=payload["user_id"]).exists())
+
+    def test_app_config_reports_messaging_channel_readiness(self):
+        from messaging.models import CommunicationMethod, MessagingProvider
+
+        with override_settings(EMAIL_HOST=""):
+            resp = self.client.get("/api/config/")
+            self.assertEqual(resp.status_code, 200)
+            self.assertFalse(resp.json()["email_configured"])
+            self.assertFalse(resp.json()["sms_configured"])
+
+        MessagingProvider.objects.update_or_create(
+            name="email",
+            communication_method=CommunicationMethod.email,
+            defaults={"from_email": "counselling@nitsri.ac.in", "is_active": True},
+        )
+        with override_settings(EMAIL_HOST="smtp.example.com"):
+            resp = self.client.get("/api/config/")
+            self.assertEqual(resp.status_code, 200)
+            self.assertTrue(resp.json()["email_configured"])
+
+    def test_request_serializer_and_assignment_reject_superuser_counsellor(self):
+        from consultations.assignments.appointment import AssignmentHandler
+
+        superuser = User.objects.create_superuser(
+            email="admin@nitsri.ac.in",
+            password="StrongPass123!",
+            is_practitioner=True,
+        )
+        student = User.objects.create(
+            email="student-req@nitsri.ac.in",
+            first_name="Asha",
+            last_name="Devi",
+            is_practitioner=False,
+            is_active=True,
+        )
+        student_token = str(TenantRefreshToken.for_user(student).access_token)
+        slot_iso = (timezone.now() + timedelta(hours=2)).isoformat()
+
+        resp = self.client.post(
+            reverse("request-list"),
+            data={
+                "reason_id": self.call_reason.id,
+                "expected_with_id": superuser.id,
+                "expected_at": slot_iso,
+                "type": "online",
+            },
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {student_token}",
+        )
+        self.assertEqual(resp.status_code, 400, resp.content)
+
+        # Auto-assignment without expected_with must ignore superusers even if only they have slots
+        BookingSlot.objects.filter(user=self.counsellor).delete()
+        BookingSlot.objects.create(
+            created_by=superuser,
+            user=superuser,
+            start_time="00:00",
+            end_time="23:59",
+            monday=True,
+            tuesday=True,
+            wednesday=True,
+            thursday=True,
+            friday=True,
+            saturday=True,
+            sunday=True,
+        )
+        req = Request.objects.create(
+            reason=self.call_reason,
+            expected_at=timezone.now() + timedelta(hours=2),
+            created_by=student,
+        )
+        self.assertIsNone(AssignmentHandler(req)._find_available_doctor())
+
+    def test_sync_sukoon_seed_demo_creates_counsellors_queue_and_slots(self):
+        BookingSlot.objects.all().delete()
+        call_command("sync_sukoon", schema=self.tenant.schema_name, seed_demo=True)
+
+        for email in (
+            "ananya.sharma@nitsri.ac.in",
+            "aarav.mehta@nitsri.ac.in",
+            "kavita.kaul@nitsri.ac.in",
+        ):
+            user = User.objects.get(email=email)
+            self.assertTrue(user.is_practitioner)
+            self.assertFalse(user.is_superuser)
+            self.assertTrue(BookingSlot.objects.filter(user=user).exists())
+            self.assertTrue(
+                QueueMembership.objects.filter(
+                    user=user,
+                    queue__name="NIT Srinagar Counselling Team",
+                ).exists()
+            )
+
+        student = User.objects.get(email="student1@nitsri.ac.in")
+        self.assertFalse(student.is_practitioner)
+        self.assertTrue(student.is_active)
+
+    def test_webpush_subscribe_is_idempotent_across_relogins_and_users(self):
+        student = User.objects.create(
+            email="student-push@nitsri.ac.in",
+            first_name="Asha",
+            last_name="Devi",
+            is_practitioner=False,
+            is_active=True,
+        )
+        student_token = str(TenantRefreshToken.for_user(student).access_token)
+        counsellor_token = str(TenantRefreshToken.for_user(self.counsellor).access_token)
+        payload = {
+            "endpoint": "https://push.example.com/sub/shared-browser-endpoint",
+            "p256dh": "BTestKeyValue",
+            "auth": "TestAuthSecret",
+            "browser": "Chrome",
+        }
+
+        first = self.client.post(
+            reverse("webpush_subscribe"),
+            data=payload,
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {student_token}",
+        )
+        self.assertEqual(first.status_code, 201, first.content)
+
+        # Switching accounts on the same browser re-uses the same endpoint without 400
+        second = self.client.post(
+            reverse("webpush_subscribe"),
+            data=payload,
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {counsellor_token}",
+        )
+        self.assertEqual(second.status_code, 201, second.content)
+
+        # Re-subscribing as the same user also succeeds cleanly
+        third = self.client.post(
+            reverse("webpush_subscribe"),
+            data=payload,
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {counsellor_token}",
+        )
+        self.assertEqual(third.status_code, 201, third.content)

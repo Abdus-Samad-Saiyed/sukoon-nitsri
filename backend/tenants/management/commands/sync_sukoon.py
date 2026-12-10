@@ -213,12 +213,26 @@ class Command(BaseCommand):
             help="Verify the configured local LiveKit server and deactivate other LiveKit endpoints in this tenant.",
         )
 
+        parser.add_argument(
+            "--seed-demo",
+            action="store_true",
+            help="Ensure starter NITSRI campus counsellor and student demo accounts exist when missing.",
+        )
+
     def handle(self, *args, **options):
         if options["data_only"] and (options["check_livekit"] or options["single_livekit"]):
             raise CommandError("LiveKit checks require a runtime sync without --data-only.")
         schema = self._resolve_schema(options["schema"])
         if not schema:
             raise CommandError("No tenant schema found. Run bootstrap_tenant first.")
+
+        seed_demo_env = os.getenv("SUKOON_SEED_DEMO", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        seed_demo = bool(options["seed_demo"] or seed_demo_env)
 
         schemas = (
             Tenant.objects.exclude(schema_name="public")
@@ -236,10 +250,13 @@ class Command(BaseCommand):
                     )
                     self._sync_constance()
                     self._sync_email_provider()
-                config.enable_patient_password_login = False
+                pw_login_env = os.getenv("SUKOON_PATIENT_PASSWORD_LOGIN", "true").strip().lower()
+                config.enable_patient_password_login = pw_login_env in {"1", "true", "yes", "on"}
                 config.enable_registration = False
                 config.public_organisations = False
                 config.campus_booking_only = True
+                if seed_demo:
+                    self._seed_demo_accounts()
                 self._cleanup_and_seed_counselling_data()
             self.stdout.write(
                 self.style.SUCCESS(f"Sukoon sync complete for schema '{tenant_schema}'.")
@@ -360,6 +377,42 @@ class Command(BaseCommand):
         action = "Created" if created else "Updated"
         self.stdout.write(f"{action} email MessagingProvider ({provider.from_email}).")
 
+    def _seed_demo_accounts(self):
+        from allauth.account.models import EmailAddress
+
+        demo_password = (os.getenv("SUKOON_DEMO_PASSWORD") or "Test1234").strip() or "Test1234"
+        accounts = [
+            ("ananya.sharma@nitsri.ac.in", "Ananya", "Sharma", True, "Campus Counsellor"),
+            ("aarav.mehta@nitsri.ac.in", "Aarav", "Mehta", True, "Campus Counsellor"),
+            ("kavita.kaul@nitsri.ac.in", "Kavita", "Kaul", True, "Campus Counsellor"),
+            ("student1@nitsri.ac.in", "Rohan", "Verma", False, ""),
+        ]
+        created_count = 0
+        for email, first_name, last_name, is_practitioner, job_title in accounts:
+            user, created = User.objects.get_or_create(
+                email=email,
+                defaults={
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "job_title": job_title,
+                    "is_practitioner": is_practitioner,
+                    "is_active": True,
+                    "timezone": "Asia/Kolkata",
+                    "communication_method": CommunicationMethod.email,
+                },
+            )
+            if created:
+                user.set_password(demo_password)
+                user.save()
+                created_count += 1
+            EmailAddress.objects.get_or_create(
+                user=user,
+                email=email,
+                defaults={"verified": True, "primary": True},
+            )
+        if created_count:
+            self.stdout.write(f"Seeded {created_count} starter Sukoon demo account(s).")
+
     def _cleanup_and_seed_counselling_data(self):
         # Update placeholder upstream organisation name & address if still present
         Organisation.objects.filter(name="HealthBridge International").update(
@@ -402,7 +455,9 @@ class Command(BaseCommand):
 
         # Ensure unified counselling team queue exists and all active counsellors belong to it
         team_queue, _ = Queue.objects.get_or_create(name="NIT Srinagar Counselling Team")
-        active_counsellors = User.objects.filter(is_practitioner=True, is_active=True)
+        active_counsellors = User.objects.filter(
+            is_practitioner=True, is_active=True, is_superuser=False
+        )
         for counsellor in active_counsellors:
             QueueMembership.objects.get_or_create(queue=team_queue, user=counsellor)
 
@@ -469,13 +524,11 @@ class Command(BaseCommand):
             extra_reason.is_active = False
             extra_reason.save()
 
-        # Ensure at least baseline weekday slots exist if none are configured yet
-        if not BookingSlot.objects.exists():
+        # Ensure at least baseline weekday slots exist for counsellors if none are configured yet
+        if not BookingSlot.objects.filter(user__is_superuser=False).exists():
             counsellors = list(
                 User.objects.filter(is_practitioner=True, is_active=True, is_superuser=False)
             )
-            if not counsellors:
-                counsellors = list(User.objects.filter(is_practitioner=True, is_active=True))
             for counsellor in counsellors:
                 BookingSlot.objects.create(
                     created_by=counsellor,
