@@ -133,6 +133,8 @@
               class="control-button"
               [class.active]="isMicrophoneEnabled"
               [class.inactive]="!isMicrophoneEnabled"
+              [attr.aria-label]="'preJoinLobby.microphone' | translate"
+              [attr.aria-pressed]="isMicrophoneEnabled"
               (click)="toggleMicrophone(); $event.stopPropagation()">
               @if (isMicrophoneEnabled) {
                 <app-svg src="microphone" [svgStyle]="{'width.px': 18, 'height.px': 18}"></app-svg>
@@ -145,6 +147,8 @@
               class="control-button menu-trigger"
               [class.active]="isMicrophoneEnabled"
               [class.inactive]="!isMicrophoneEnabled"
+              [attr.aria-label]="'preJoinLobby.selectMicrophone' | translate"
+              [attr.aria-expanded]="showMicMenu"
               (click)="toggleMicMenu(); $event.stopPropagation()">
               <app-svg src="chevron-down" [svgStyle]="{'width.px': 14, 'height.px': 14}"></app-svg>
             </button>
@@ -169,6 +173,8 @@
               class="control-button"
               [class.active]="isCameraEnabled"
               [class.inactive]="!isCameraEnabled"
+              [attr.aria-label]="'videoConsultation.camera' | translate"
+              [attr.aria-pressed]="isCameraEnabled"
               (click)="toggleCamera(); $event.stopPropagation()">
               @if (isCameraEnabled) {
                 <app-svg src="camera" [svgStyle]="{'width.px': 18, 'height.px': 18}"></app-svg>
@@ -181,6 +187,8 @@
               class="control-button menu-trigger"
               [class.active]="isCameraEnabled"
               [class.inactive]="!isCameraEnabled"
+              [attr.aria-label]="'preJoinLobby.selectCamera' | translate"
+              [attr.aria-expanded]="showCameraMenu"
               (click)="toggleCameraMenu(); $event.stopPropagation()">
               <app-svg src="chevron-down" [svgStyle]="{'width.px': 14, 'height.px': 14}"></app-svg>
             </button>
@@ -327,7 +335,7 @@
           </button>
 
           <!-- Leave -->
-          <button class="control-button leave-button" (click)="leaveCall()">
+          <button class="control-button leave-button" [attr.aria-label]="'videoConsultation.leave' | translate" (click)="leaveCall()">
             <app-svg src="phone-off" [svgStyle]="{'width.px': 18, 'height.px': 18}"></app-svg>
             <span class="control-label">{{ 'videoConsultation.leave' | translate }}</span>
           </button>
