@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 
 from asgiref.sync import async_to_sync
@@ -5,6 +6,7 @@ from channels.layers import get_channel_layer
 from constance import config
 from core.channel_groups import user_group
 from django.conf import settings
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -351,8 +353,307 @@ def send_priority_queue_prompt(
             pass
 
 
+def get_or_create_default_counselling_queue():
+    """Return the unified counselling Queue, creating and populating it if needed."""
+    from django.contrib.auth import get_user_model
+    from .models import Queue, QueueMembership
+
+    queue = (
+        Queue.objects.filter(name="NIT Srinagar Counselling Team").first()
+        or Queue.objects.order_by("id").first()
+    )
+    if queue is None:
+        queue = Queue.objects.create(name="NIT Srinagar Counselling Team")
+
+    user_model = get_user_model()
+    for counsellor in user_model.objects.filter(
+        is_practitioner=True, is_active=True, is_superuser=False
+    ):
+        QueueMembership.objects.get_or_create(queue=queue, user=counsellor)
+    return queue
+
+
+def get_consultation_session_mode(consultation):
+    """Return 'call' if the queued/open consultation is for a call, else 'chat'."""
+    if not consultation:
+        return "chat"
+    from .models import AppointmentStatus, Type
+
+    if consultation.appointments.filter(
+        type=Type.online,
+        status=AppointmentStatus.scheduled,
+    ).exists():
+        return "call"
+
+    req = getattr(consultation, "request", None)
+    reason_name = (req.reason.name if req and req.reason else "") or ""
+    title = consultation.title or ""
+    if "call" in reason_name.lower() or "call" in title.lower():
+        return "call"
+    return "chat"
+
+
+def get_consultation_queue_position(consultation):
+    """Return 1-based FIFO queue position for an unclaimed open queued consultation."""
+    from .models import Consultation
+
+    if (
+        not consultation
+        or consultation.closed_at is not None
+        or consultation.owned_by_id is not None
+        or consultation.group_id is None
+    ):
+        return None
+
+    earlier = (
+        Consultation.objects.filter(
+            closed_at__isnull=True,
+            owned_by__isnull=True,
+            group_id=consultation.group_id,
+        )
+        .filter(
+            Q(created_at__lt=consultation.created_at)
+            | Q(created_at=consultation.created_at, id__lt=consultation.pk)
+        )
+        .count()
+    )
+    return earlier + 1
+
+
+def enqueue_walkin_consultation(req, mode=None, is_anonymous=None):
+    """Create an unassigned FIFO queue consultation for ``req`` and notify counsellors."""
+    from .assignments import AssignmentManager
+    from .models import Consultation, RequestStatus
+
+    beneficiary = req.beneficiary or req.created_by
+    if is_anonymous is None:
+        is_anonymous = bool(beneficiary and getattr(beneficiary, "temporary", False))
+
+    reason_name = req.reason.name if req.reason else "Counselling session"
+    if mode not in {"call", "chat"}:
+        mode = "call" if "call" in reason_name.lower() else "chat"
+
+    if req.reason and req.reason.queue_assignee_id:
+        queue = req.reason.queue_assignee
+    else:
+        queue = get_or_create_default_counselling_queue()
+
+    prefix = "Anonymous Queue" if is_anonymous else "Walk-in Queue"
+    consultation = Consultation.objects.create(
+        created_by=req.created_by,
+        owned_by=None,
+        beneficiary=beneficiary,
+        group=queue,
+        visible_by_patient=True,
+        temporary=bool(is_anonymous),
+        title=f"{prefix} — {reason_name}",
+        description=req.comment or f"Walk-in FIFO queue ({reason_name})",
+    )
+
+    req.consultation = consultation
+    req.status = RequestStatus.accepted
+    req.save(update_fields=["consultation", "status"])
+
+    try:
+        AssignmentManager(req)._provision_consultation_encryption()
+    except Exception:
+        pass
+
+    consultation_id = consultation.pk
+    anon_flag = bool(is_anonymous)
+    session_mode = mode
+
+    def _notify_queue():
+        queued = (
+            Consultation.objects.select_related("group", "beneficiary", "created_by")
+            .filter(pk=consultation_id)
+            .first()
+        )
+        if queued:
+            send_priority_queue_prompt(
+                queued,
+                reason_name=reason_name,
+                mode=session_mode,
+                is_anonymous=anon_flag,
+            )
+
+    transaction.on_commit(_notify_queue)
+    return consultation
+
+
+def claim_consultation_for_practitioner(consultation, practitioner):
+    """Assign ``consultation`` to ``practitioner``, open a call appointment if needed,
+    and notify waiting queue participants and the student."""
+    from .models import Appointment, AppointmentStatus, Participant, Type
+
+    consultation.owned_by = practitioner
+    consultation.save(update_fields=["owned_by"])
+
+    active_appt = None
+    for appt in consultation.appointments.filter(
+        status=AppointmentStatus.scheduled,
+        type=Type.online,
+    ).order_by("scheduled_at"):
+        Participant.objects.update_or_create(
+            appointment=appt,
+            user=practitioner,
+            defaults={"is_active": True, "is_confirmed": True, "is_invited": False},
+        )
+        if active_appt is None:
+            active_appt = appt
+
+    mode = get_consultation_session_mode(consultation)
+    if active_appt is None and mode == "call":
+        now = timezone.now()
+        scheduled_at = now + timedelta(seconds=30)
+        duration = max(1, _config_minutes("default_appointment_duration_in_minutes") or 30)
+        active_appt = Appointment.objects.create(
+            consultation=consultation,
+            created_by=practitioner,
+            scheduled_at=scheduled_at,
+            end_expected_at=scheduled_at + timedelta(minutes=duration),
+            type=Type.online,
+            status=AppointmentStatus.scheduled,
+            title=consultation.title or "Walk-in Call",
+        )
+        student = consultation.beneficiary or consultation.created_by
+        if student and student.pk != practitioner.pk:
+            Participant.objects.update_or_create(
+                appointment=active_appt,
+                user=student,
+                defaults={"is_active": True, "is_confirmed": True, "is_invited": True},
+            )
+        Participant.objects.update_or_create(
+            appointment=active_appt,
+            user=practitioner,
+            defaults={"is_active": True, "is_confirmed": True, "is_invited": True},
+        )
+        req = getattr(consultation, "request", None)
+        if req and not req.appointment_id:
+            req.appointment = active_appt
+            req.save(update_fields=["appointment"])
+
+    appt_id = active_appt.pk if active_appt else None
+    consultation_id = consultation.pk
+    practitioner_id = practitioner.pk
+
+    def _on_commit():
+        from .models import Consultation
+
+        fresh = (
+            Consultation.objects.select_related("group", "beneficiary", "created_by", "owned_by")
+            .filter(pk=consultation_id)
+            .first()
+        )
+        if not fresh:
+            return
+        broadcast_request_claimed(fresh, practitioner_id)
+        notify_student_queue_turn_ready(
+            fresh,
+            practitioner,
+            appointment_id=appt_id,
+            mode=mode,
+        )
+
+    transaction.on_commit(_on_commit)
+    return active_appt
+
+
+def notify_student_queue_turn_ready(consultation, practitioner, appointment_id=None, mode="chat"):
+    """Notify the student immediately over WebSocket (and WebPush if configured) that their turn arrived."""
+    student_ids = []
+    for candidate in (getattr(consultation, "beneficiary", None), getattr(consultation, "created_by", None)):
+        if candidate and candidate.pk and candidate.pk not in student_ids:
+            student_ids.append(candidate.pk)
+    if not student_ids:
+        return
+
+    practitioner_name = ""
+    if practitioner:
+        practitioner_name = (
+            getattr(practitioner, "name", None)
+            or f"{getattr(practitioner, 'first_name', '')} {getattr(practitioner, 'last_name', '')}".strip()
+            or getattr(practitioner, "email", "")
+        )
+
+    try:
+        channel_layer = get_channel_layer()
+    except Exception:
+        channel_layer = None
+
+    if channel_layer:
+        payload = {
+            "type": "consultation",
+            "consultation_id": consultation.pk,
+            "state": "queue_turn_ready",
+            "data": {
+                "owned_by_id": practitioner.pk if practitioner else None,
+                "owned_by_name": practitioner_name,
+                "appointment_id": appointment_id,
+                "mode": mode,
+            },
+        }
+        for uid in student_ids:
+            try:
+                async_to_sync(channel_layer.group_send)(user_group(uid), payload)
+                if appointment_id:
+                    async_to_sync(channel_layer.group_send)(
+                        user_group(uid),
+                        {
+                            "type": "appointment",
+                            "appointment_id": appointment_id,
+                            "consultation_id": consultation.pk,
+                            "state": "created",
+                        },
+                    )
+            except Exception:
+                pass
+
+    vapid_key = getattr(settings, "WEBPUSH_VAPID_PRIVATE_KEY", None)
+    if not vapid_key:
+        return
+
+    try:
+        from pywebpush import webpush
+        from users.models import WebPushSubscription
+
+        subs = WebPushSubscription.objects.filter(user_id__in=student_ids, is_active=True)
+        if not subs.exists():
+            return
+        body = (
+            f"{practitioner_name} is ready for your session. Tap to join now."
+            if practitioner_name
+            else "A counsellor is ready for your session. Tap to join now."
+        )
+        push_payload = json.dumps(
+            {
+                "title": "Your counselling turn has arrived",
+                "body": body,
+                "icon": "/assets/icons/icon-192x192.png",
+                "badge": "/assets/icons/icon-72x72.png",
+                "data": {
+                    "consultation_id": consultation.pk,
+                    "appointment_id": appointment_id,
+                },
+            }
+        )
+        vapid_claims = {"sub": getattr(settings, "WEBPUSH_VAPID_CLAIMS_EMAIL", "mailto:admin@example.com")}
+        for sub in subs:
+            try:
+                webpush(
+                    subscription_info=sub.subscription_info,
+                    data=push_payload,
+                    vapid_private_key=vapid_key,
+                    vapid_claims=vapid_claims,
+                )
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
 def broadcast_request_claimed(consultation, claimed_by_id):
-    """Tell queue members that a queued consultation has been claimed."""
+    """Tell queue members (and waiting students in the queue) that a queued consultation has been claimed."""
     if not consultation or not consultation.group_id:
         return
 
@@ -363,6 +664,8 @@ def broadcast_request_claimed(consultation, claimed_by_id):
     if not channel_layer:
         return
 
+    from .models import Consultation
+
     payload = {
         "type": "consultation",
         "consultation_id": consultation.pk,
@@ -371,9 +674,29 @@ def broadcast_request_claimed(consultation, claimed_by_id):
             "owned_by_id": claimed_by_id,
         },
     }
-    for member in consultation.group.users.filter(is_active=True, is_practitioner=True):
+    recipient_ids = set(
+        consultation.group.users.filter(is_active=True, is_practitioner=True).values_list(
+            "pk", flat=True
+        )
+    )
+    waiting_qs = Consultation.objects.filter(
+        closed_at__isnull=True,
+        owned_by__isnull=True,
+        group_id=consultation.group_id,
+    ).values_list("beneficiary_id", "created_by_id")
+    for b_id, c_id in waiting_qs:
+        if b_id:
+            recipient_ids.add(b_id)
+        if c_id:
+            recipient_ids.add(c_id)
+    if getattr(consultation, "beneficiary_id", None):
+        recipient_ids.add(consultation.beneficiary_id)
+    if getattr(consultation, "created_by_id", None):
+        recipient_ids.add(consultation.created_by_id)
+
+    for uid in recipient_ids:
         try:
-            async_to_sync(channel_layer.group_send)(user_group(member.pk), payload)
+            async_to_sync(channel_layer.group_send)(user_group(uid), payload)
         except Exception:
             pass
 

@@ -99,6 +99,14 @@ export class ConsultationService {
     );
   }
 
+  claimNextInQueue(): Observable<Consultation> {
+    return this.http.post<Consultation>(
+      `${this.apiUrl}/consultations/claim-next/`,
+      {},
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) }
+    );
+  }
+
   updateConsultationEncryption(
     id: number,
     envelopes: Partial<CreateConsultationRequest>,

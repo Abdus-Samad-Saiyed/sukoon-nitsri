@@ -97,6 +97,7 @@ export interface TokenAuthResponse {
 
 export interface AnonymousSessionRequest {
   mode?: 'chat' | 'call';
+  scheduling_mode?: 'appointment' | 'queue';
   nickname?: string;
   reason_id?: number;
   expected_at?: string;
@@ -116,6 +117,8 @@ export interface AnonymousSessionResponse {
   request_id: number;
   consultation_id: number;
   appointment_id: number | null;
+  scheduling_mode?: 'appointment' | 'queue';
+  queue_position?: number | null;
 }
 
 export interface AnonymousSessionMeta {

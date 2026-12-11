@@ -170,6 +170,8 @@ export interface Consultation {
   custom_fields?: CustomFieldValue[];
   unread_count?: number;
   last_read_at?: string;
+  queue_position?: number | null;
+  session_mode?: 'call' | 'chat';
   is_encrypted?: boolean;
   public_key?: string | null;
   public_key_fingerprint?: string | null;
@@ -376,6 +378,9 @@ export interface DashboardResponse {
   upcoming_total: number;
   overdue_consultations: Consultation[];
   overdue_total: number;
+  waiting_queue?: Consultation[];
+  waiting_queue_total?: number;
+  is_counsellor_free?: boolean;
 }
 
 export interface IParticipantDetail {

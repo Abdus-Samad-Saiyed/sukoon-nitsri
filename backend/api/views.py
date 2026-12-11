@@ -17,7 +17,9 @@ from consultations.models import (
 )
 from consultations.utils import (
     campus_booking_reasons,
+    enqueue_walkin_consultation,
     get_booking_lead_minutes,
+    get_consultation_queue_position,
     purge_anonymous_user_data,
     send_priority_queue_prompt,
 )
@@ -333,9 +335,9 @@ class AnonymousSessionView(APIView):
         request={
             "application/json": {
                 "type": "object",
-                "required": ["expected_at", "expected_with_id"],
                 "properties": {
                     "mode": {"type": "string", "enum": ["chat", "call"]},
+                    "scheduling_mode": {"type": "string", "enum": ["appointment", "queue"]},
                     "nickname": {"type": "string", "maxLength": 40},
                     "reason_id": {"type": "integer"},
                     "expected_at": {"type": "string", "format": "date-time"},
@@ -374,6 +376,7 @@ class AnonymousSessionView(APIView):
             comment = comment[:2000]
 
         mode = str(data.get("mode") or "").strip().lower()
+        scheduling_mode = str(data.get("scheduling_mode") or "appointment").strip().lower()
         reason = self._resolve_reason(data.get("reason_id"), mode=mode)
         if reason is None:
             return Response(
@@ -381,34 +384,39 @@ class AnonymousSessionView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        raw_expected_at = data.get("expected_at")
-        if not raw_expected_at:
-            return Response(
-                {"error": "Please pick an available time slot."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        expected_at, dt_error = self._parse_expected_at(raw_expected_at)
-        if dt_error:
-            return Response({"error": dt_error}, status=status.HTTP_400_BAD_REQUEST)
+        is_queue = scheduling_mode == "queue" or reason.assignment_method == "queue"
+        expected_at = None
+        expected_with = None
 
-        raw_doctor_id = data.get("expected_with_id")
-        if raw_doctor_id in (None, ""):
-            return Response(
-                {"error": "Please select a counsellor."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        try:
-            expected_with = User.objects.get(
-                pk=int(raw_doctor_id),
-                is_practitioner=True,
-                is_active=True,
-                is_superuser=False,
-            )
-        except (ValueError, TypeError, User.DoesNotExist):
-            return Response(
-                {"error": "Selected counsellor is not available."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        if not is_queue:
+            raw_expected_at = data.get("expected_at")
+            if not raw_expected_at:
+                return Response(
+                    {"error": "Please pick an available time slot."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            expected_at, dt_error = self._parse_expected_at(raw_expected_at)
+            if dt_error:
+                return Response({"error": dt_error}, status=status.HTTP_400_BAD_REQUEST)
+
+            raw_doctor_id = data.get("expected_with_id")
+            if raw_doctor_id in (None, ""):
+                return Response(
+                    {"error": "Please select a counsellor."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                expected_with = User.objects.get(
+                    pk=int(raw_doctor_id),
+                    is_practitioner=True,
+                    is_active=True,
+                    is_superuser=False,
+                )
+            except (ValueError, TypeError, User.DoesNotExist):
+                return Response(
+                    {"error": "Selected counsellor is not available."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         with transaction.atomic():
             anon_user = User(
@@ -440,29 +448,36 @@ class AnonymousSessionView(APIView):
             req._defer_queue_notify = True
             req.save()
 
-            with AssignmentManager(req) as assignment:
-                assignment.handler.process()
-
-            if req.status != RequestStatus.accepted or not req.consultation_id:
-                transaction.set_rollback(True)
-                return Response(
-                    {"error": req.refused_reason or "Selected slot is no longer available."},
-                    status=status.HTTP_400_BAD_REQUEST,
+            if is_queue:
+                consultation = enqueue_walkin_consultation(
+                    req,
+                    mode=mode or ("call" if "call" in reason.name.lower() else "chat"),
+                    is_anonymous=True,
                 )
+            else:
+                with AssignmentManager(req) as assignment:
+                    assignment.handler.process()
 
-            consultation = req.consultation
-            consultation.title = f"Anonymous Session — {reason.name}"
-            consultation.visible_by_patient = True
-            consultation.temporary = True
-            consultation.group = None
-            consultation.save(
-                update_fields=[
-                    "title",
-                    "visible_by_patient",
-                    "temporary",
-                    "group",
-                ]
-            )
+                if req.status != RequestStatus.accepted or not req.consultation_id:
+                    transaction.set_rollback(True)
+                    return Response(
+                        {"error": req.refused_reason or "Selected slot is no longer available."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                consultation = req.consultation
+                consultation.title = f"Anonymous Session — {reason.name}"
+                consultation.visible_by_patient = True
+                consultation.temporary = True
+                consultation.group = None
+                consultation.save(
+                    update_fields=[
+                        "title",
+                        "visible_by_patient",
+                        "temporary",
+                        "group",
+                    ]
+                )
 
             refresh = TenantRefreshToken.for_user(anon_user)
 
@@ -489,6 +504,8 @@ class AnonymousSessionView(APIView):
                 "request_id": req.id,
                 "consultation_id": req.consultation_id,
                 "appointment_id": req.appointment_id,
+                "scheduling_mode": "queue" if is_queue else "appointment",
+                "queue_position": get_consultation_queue_position(consultation) if is_queue else None,
             },
             status=status.HTTP_201_CREATED,
         )

@@ -3,8 +3,96 @@
   min-height: calc(100vh - 140px);
   animation: fadeIn 0.3s ease-out;
 
+  .fifo-queue-section,
   .appointments-section {
     margin-bottom: 24px;
+  }
+
+  .queue-badge {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--amber-50);
+    color: var(--amber-700);
+    border: 1px solid var(--amber-200);
+  }
+
+  .queue-busy-notice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 24px;
+    background: var(--amber-50);
+    border-bottom: 1px solid var(--amber-200);
+    color: var(--amber-800, #92400e);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .queue-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .queue-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--slate-100);
+    cursor: pointer;
+    transition: background-color 0.16s ease;
+
+    &:hover {
+      background: var(--slate-50);
+    }
+
+    &:last-child {
+      border-bottom: none;
+    }
+
+    .queue-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .queue-position-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 38px;
+      height: 38px;
+      padding: 0 8px;
+      border-radius: 10px;
+      background: var(--amber-50);
+      color: var(--amber-700);
+      font-weight: 700;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+
+    .queue-info {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .queue-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .queue-right {
+      flex-shrink: 0;
+    }
   }
 
   .next-appointment-card {

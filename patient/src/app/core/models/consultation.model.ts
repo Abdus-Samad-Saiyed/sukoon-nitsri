@@ -38,6 +38,8 @@ export interface Consultation {
   messages?: ConsultationMessage[];
   unread_count?: number;
   last_read_at?: string;
+  queue_position?: number | null;
+  session_mode?: 'call' | 'chat';
   is_encrypted?: boolean;
   public_key?: string | null;
   public_key_fingerprint?: string | null;

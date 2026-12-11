@@ -22,6 +22,88 @@
         </app-button>
       </div>
     } @else {
+      <div class="section-card fifo-queue-section">
+        <div class="section-header">
+          <div class="header-left">
+            <div class="section-icon amber">
+              <app-svg src="users" [svgStyle]="{'width.px': 20, 'height.px': 20, 'color': 'var(--amber-600)'}"></app-svg>
+            </div>
+            <div class="section-title">
+              <app-typography [variant]="TypographyTypeEnum['body-l-bold']" color="var(--slate-800)">
+                {{ 'dashboard.walkInQueue' | translate }}
+              </app-typography>
+              <app-typography [variant]="TypographyTypeEnum['body-s-regular']" color="var(--slate-500)">
+                {{ 'dashboard.walkInQueueSubtitle' | translate }}
+              </app-typography>
+            </div>
+          </div>
+          <div class="header-right">
+            @if (waitingQueueTotal() > 0) {
+              <span class="queue-badge">{{ 'dashboard.queueCount' | translate: { count: waitingQueueTotal() } }}</span>
+            }
+            <app-button
+              [text]="(claimingNext() ? 'dashboard.acceptingQueue' : 'dashboard.acceptNextInQueue') | translate"
+              leftIcon="phone"
+              [size]="ButtonSizeEnum.small"
+              [style]="ButtonStyleEnum.primary"
+              [disabled]="!isCounsellorFree() || waitingQueue().length === 0 || claimingNext()"
+              (buttonClick)="acceptNextInQueue()">
+            </app-button>
+          </div>
+        </div>
+        @if (!isCounsellorFree() && waitingQueue().length > 0) {
+          <div class="queue-busy-notice">
+            <app-svg src="clock" [svgStyle]="{'width.px': 16, 'height.px': 16, 'color': 'var(--amber-700)'}"></app-svg>
+            <span>{{ 'dashboard.counsellorBusyHint' | translate }}</span>
+          </div>
+        }
+        <div class="section-content">
+          @if (waitingQueue().length === 0) {
+            <div class="empty-state-small">
+              <app-svg src="users" [svgStyle]="{'width.px': 32, 'height.px': 32, 'opacity': 0.3}"></app-svg>
+              <app-typography [variant]="TypographyTypeEnum['body-s-medium']" color="var(--slate-400)">
+                {{ 'dashboard.noWaitingInQueue' | translate }}
+              </app-typography>
+            </div>
+          } @else {
+            <div class="queue-list">
+              @for (item of waitingQueue(); track item.id; let idx = $index) {
+                <div class="queue-item" (click)="viewConsultation(item)">
+                  <div class="queue-left">
+                    <span class="queue-position-pill">#{{ item.queue_position ?? (idx + 1) }}</span>
+                    <div class="queue-info">
+                      <div class="queue-title-row">
+                        <app-typography [variant]="TypographyTypeEnum['body-semibold']" color="var(--slate-800)">
+                          {{ getQueueRequesterLabel(item) }}
+                        </app-typography>
+                        @if (item.temporary) {
+                          <app-badge [type]="BadgeTypeEnum.orange">{{ 'dashboard.anonymousStudent' | translate }}</app-badge>
+                        }
+                        <app-badge [type]="item.session_mode === 'call' ? BadgeTypeEnum.blue : BadgeTypeEnum.green">
+                          {{ (item.session_mode === 'call' ? 'dashboard.callSessionTag' : 'dashboard.chatSessionTag') | translate }}
+                        </app-badge>
+                      </div>
+                      <app-typography [variant]="TypographyTypeEnum['body-s-regular']" color="var(--slate-500)">
+                        {{ item.title || formatConsultationId(item.id) }} · {{ item.created_at | localDate:'shortTime' }}
+                      </app-typography>
+                    </div>
+                  </div>
+                  <div class="queue-right">
+                    <app-button
+                      [text]="'dashboard.acceptQueueItem' | translate"
+                      [size]="ButtonSizeEnum.small"
+                      [style]="idx === 0 ? ButtonStyleEnum.primary : ButtonStyleEnum.stroke"
+                      [disabled]="!isCounsellorFree() || claimingQueueId() === item.id || claimingNext()"
+                      (buttonClick)="acceptQueueEntry(item, $event)">
+                    </app-button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </div>
+
       <div class="section-card appointments-section">
         <div class="section-header">
           <div class="header-left">

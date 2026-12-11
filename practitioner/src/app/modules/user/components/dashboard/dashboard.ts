@@ -87,6 +87,11 @@ export class Dashboard implements OnInit, OnDestroy {
   upcomingTotal = signal(0);
   overdueConsultations = signal<Consultation[]>([]);
   overdueTotal = signal(0);
+  waitingQueue = signal<Consultation[]>([]);
+  waitingQueueTotal = signal(0);
+  isCounsellorFree = signal(true);
+  claimingQueueId = signal<number | null>(null);
+  claimingNext = signal(false);
 
   tooEarlyError = signal<{ appointmentId: number; time: string; minutes: number } | null>(null);
   appointmentEarlyJoinMinutes = 5; // Default value
@@ -112,6 +117,16 @@ export class Dashboard implements OnInit, OnDestroy {
 
   private setupWebSocketListeners(): void {
     this.userWsService.consultationEvent$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(() => {
+        this.loadDashboardData(true);
+      });
+    this.userWsService.requestAssigned$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(() => {
+        this.loadDashboardData(true);
+      });
+    this.userWsService.appointmentEvent$
       .pipe(takeUntil(this.destroy$))
       .subscribe(() => {
         this.loadDashboardData(true);
@@ -154,6 +169,9 @@ export class Dashboard implements OnInit, OnDestroy {
           this.upcomingTotal.set(data.upcoming_total || 0);
           this.overdueConsultations.set(data.overdue_consultations || []);
           this.overdueTotal.set(data.overdue_total || 0);
+          this.waitingQueue.set(data.waiting_queue || []);
+          this.waitingQueueTotal.set(data.waiting_queue_total ?? (data.waiting_queue?.length || 0));
+          this.isCounsellorFree.set(data.is_counsellor_free ?? true);
           this.loading.set(false);
         },
         error: err => {
@@ -360,5 +378,77 @@ export class Dashboard implements OnInit, OnDestroy {
 
   retry(): void {
     this.loadDashboardData();
+  }
+
+  getQueueRequesterLabel(item: Consultation): string {
+    const person = item.beneficiary || item.created_by;
+    if (!person) {
+      return this.t.instant('dashboard.anonymousStudent');
+    }
+    const full = `${person.first_name || ''} ${person.last_name || ''}`.trim();
+    return full || person.email || this.t.instant('dashboard.anonymousStudent');
+  }
+
+  acceptNextInQueue(): void {
+    if (this.claimingNext() || !this.isCounsellorFree() || this.waitingQueue().length === 0) {
+      return;
+    }
+    this.claimingNext.set(true);
+    this.consultationService
+      .claimNextInQueue()
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: claimed => {
+          this.claimingNext.set(false);
+          this.openClaimedConsultation(claimed);
+        },
+        error: err => {
+          this.claimingNext.set(false);
+          this.toasterService.show(
+            'error',
+            this.t.instant('dashboard.acceptQueueFailed'),
+            getErrorMessage(err)
+          );
+          this.loadDashboardData(true);
+        },
+      });
+  }
+
+  acceptQueueEntry(item: Consultation, event: Event): void {
+    event.stopPropagation();
+    if (this.claimingQueueId() === item.id || !this.isCounsellorFree()) {
+      return;
+    }
+    this.claimingQueueId.set(item.id);
+    this.consultationService
+      .claimConsultation(item.id)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: claimed => {
+          this.claimingQueueId.set(null);
+          this.openClaimedConsultation(claimed);
+        },
+        error: err => {
+          this.claimingQueueId.set(null);
+          this.toasterService.show(
+            'error',
+            this.t.instant('dashboard.acceptQueueFailed'),
+            getErrorMessage(err)
+          );
+          this.loadDashboardData(true);
+        },
+      });
+  }
+
+  private openClaimedConsultation(claimed: Consultation): void {
+    this.loadDashboardData(true);
+    const apptId = claimed.next_appointment?.id;
+    if (apptId) {
+      this.router.navigate(['/app/consultations', claimed.id], {
+        queryParams: { appointmentId: String(apptId), join: 'true' },
+      });
+      return;
+    }
+    this.router.navigate(['/app/consultations', claimed.id]);
   }
 }

@@ -67,6 +67,8 @@ class AnonymousSessionViewTests(TenantTestCase):
             user=self.counsellor,
             start_time=now_local.time().replace(hour=0, minute=0, second=0, microsecond=0),
             end_time=now_local.time().replace(hour=23, minute=59, second=0, microsecond=0),
+            start_break=None,
+            end_break=None,
             monday=True,
             tuesday=True,
             wednesday=True,
@@ -564,3 +566,91 @@ class AnonymousSessionViewTests(TenantTestCase):
             HTTP_AUTHORIZATION=f"Bearer {counsellor_token}",
         )
         self.assertEqual(third.status_code, 201, third.content)
+
+    def test_fifo_walkin_queue_order_claim_next_and_busy_guard(self):
+        team_queue, _ = Queue.objects.get_or_create(name="NIT Srinagar Counselling Team")
+        QueueMembership.objects.get_or_create(queue=team_queue, user=self.counsellor)
+
+        student = User.objects.create(
+            email="fifo-student@nitsri.ac.in",
+            first_name="Meera",
+            last_name="Khan",
+            is_practitioner=False,
+            is_active=True,
+        )
+        student_token = str(TenantRefreshToken.for_user(student).access_token)
+        counsellor_token = str(TenantRefreshToken.for_user(self.counsellor).access_token)
+
+        # First entry: signed-in student joins FIFO Call Queue
+        first_resp = self.client.post(
+            reverse("request-list"),
+            data={
+                "reason_id": self.call_reason.id,
+                "scheduling_mode": "queue",
+                "mode": "call",
+                "comment": "Need quick guidance",
+            },
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {student_token}",
+        )
+        self.assertEqual(first_resp.status_code, 201, first_resp.content)
+        first_cid = first_resp.json()["consultation"]["id"]
+        self.assertEqual(first_resp.json()["consultation"]["queue_position"], 1)
+
+        # Second entry: anonymous caller joins FIFO Chat Queue
+        second_resp = self.client.post(
+            reverse("anonymous_session"),
+            data={
+                "reason_id": self.chat_reason.id,
+                "scheduling_mode": "queue",
+                "mode": "chat",
+                "nickname": "QuietOwl",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(second_resp.status_code, 201, second_resp.content)
+        second_cid = second_resp.json()["consultation_id"]
+        self.assertEqual(second_resp.json()["queue_position"], 2)
+
+        # Counsellor dashboard shows waiting queue in strict FIFO order and counsellor free
+        dash = self.client.get(
+            "/api/dashboard/",
+            HTTP_AUTHORIZATION=f"Bearer {counsellor_token}",
+        )
+        self.assertEqual(dash.status_code, 200, dash.content)
+        dash_data = dash.json()
+        self.assertTrue(dash_data["is_counsellor_free"])
+        self.assertEqual(dash_data["waiting_queue_total"], 2)
+        self.assertEqual(
+            [item["id"] for item in dash_data["waiting_queue"]],
+            [first_cid, second_cid],
+        )
+
+        # Claim next picks oldest (first_cid) and creates an online appointment for call mode
+        claim_resp = self.client.post(
+            reverse("consultation-claim-next"),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {counsellor_token}",
+        )
+        self.assertEqual(claim_resp.status_code, 200, claim_resp.content)
+        self.assertEqual(claim_resp.json()["id"], first_cid)
+        self.assertEqual(claim_resp.json()["owned_by"]["id"], self.counsellor.id)
+        self.assertIsNotNone(claim_resp.json()["next_appointment"])
+
+        # While counsellor has an active open session, claiming another entry is blocked
+        busy_claim = self.client.post(
+            reverse("consultation-claim-next"),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {counsellor_token}",
+        )
+        self.assertEqual(busy_claim.status_code, 409)
+
+        # Second queued student is now position #1
+        dash_after = self.client.get(
+            "/api/dashboard/",
+            HTTP_AUTHORIZATION=f"Bearer {counsellor_token}",
+        ).json()
+        self.assertFalse(dash_after["is_counsellor_free"])
+        self.assertEqual(dash_after["waiting_queue_total"], 1)
+        self.assertEqual(dash_after["waiting_queue"][0]["id"], second_cid)
+        self.assertEqual(dash_after["waiting_queue"][0]["queue_position"], 1)

@@ -20,6 +20,7 @@ import { TranslationService } from '../../core/services/translation.service';
 import { DoctorService } from '../../core/services/doctor.service';
 import { ConsultationService, ConsultationRequestData } from '../../core/services/consultation.service';
 import { AuthService } from '../../core/services/auth.service';
+import { MediaPermissionService, MediaPermissionState } from '../../core/services/media-permission.service';
 import { AuthFormComponent, AuthFormMode } from '../../shared/components/auth-form/auth-form.component';
 import { Doctor } from '../../core/models/doctor.model';
 import { Reason, Slot, CustomField } from '../../core/models/consultation.model';
@@ -32,6 +33,8 @@ interface BookingDraft {
   doctor: Doctor | null;
   reason: Reason | null;
   slot: Slot | null;
+  schedulingMode?: 'appointment' | 'queue';
+  anonymousMode?: boolean;
   customFieldValues: Record<number, string>;
   comment: string;
 }
@@ -59,6 +62,7 @@ interface BookingDraft {
 export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   private destroy$ = new Subject<void>();
   private t = inject(TranslationService);
+  private mediaPermissionService = inject(MediaPermissionService);
 
   currentStep = signal(1);
   // Which form the sign-in step shows, if the user picked one yet.
@@ -67,6 +71,11 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   isLoading = signal(false);
   isSubmitting = signal(false);
   registrationEnabled = signal(false);
+
+  schedulingMode = signal<'appointment' | 'queue'>('appointment');
+  micPermissionState = signal<MediaPermissionState>('prompt');
+  cameraPermissionState = signal<MediaPermissionState>('prompt');
+  requestingMediaPermission = signal(false);
 
   reasons = signal<Reason[]>([]);
   selectedReason = signal<Reason | null>(null);
@@ -156,8 +165,9 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
     }
 
     const params = this.route.snapshot.queryParamMap;
-    this.anonymousDiscovery = params.get('anonymous') === '1' && !this.authService.isAuthenticatedValue;
-    if (this.anonymousDiscovery) {
+    const requestedAnon = params.get('anonymous') === '1';
+    this.anonymousDiscovery = requestedAnon && !this.authService.isAuthenticatedValue;
+    if (requestedAnon) {
       this.anonymousMode.set(true);
     }
     const doctorId = Number(this.readParam(params, 'doctor_id'));
@@ -246,11 +256,59 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       });
   }
 
+  setSchedulingMode(mode: 'appointment' | 'queue'): void {
+    this.schedulingMode.set(mode);
+    if (mode === 'queue') {
+      this.selectedSlot.set(null);
+      this.selectedDoctor.set(null);
+    }
+  }
+
+  toggleAnonymousMode(): void {
+    this.anonymousMode.update(v => !v);
+  }
+
+  async refreshMediaPermissionStates(): Promise<void> {
+    const states = await this.mediaPermissionService.queryStates();
+    this.micPermissionState.set(states.microphone);
+    this.cameraPermissionState.set(states.camera);
+  }
+
+  isCallReasonSelected(): boolean {
+    const reason = this.selectedReason();
+    return !!reason && reason.name.toLowerCase().includes('call');
+  }
+
+  async grantCallPermissions(): Promise<void> {
+    this.requestingMediaPermission.set(true);
+    try {
+      const result = await this.mediaPermissionService.requestMediaAccess({
+        audio: true,
+        video: !this.anonymousMode(),
+      });
+      await this.refreshMediaPermissionStates();
+      if (result.audioGranted) {
+        this.showToast(this.t.instant('newRequest.mediaCheckGranted'), 'success');
+      } else {
+        this.showToast(this.t.instant('newRequest.mediaCheckDenied'), 'warning');
+      }
+    } finally {
+      this.requestingMediaPermission.set(false);
+    }
+  }
+
   selectReason(reason: Reason): void {
     this.selectedReason.set(reason);
 
     if (reason.skip_doctor_selection) {
       this.selectedDoctor.set(null);
+    }
+
+    if (this.schedulingMode() === 'queue' || reason.assignment_method !== 'appointment') {
+      this.selectedSlot.set(null);
+      this.selectedDoctor.set(null);
+      this.proceedToRecapOrAuth();
+      return;
     }
 
     const pending = this.pendingSlot;
@@ -261,12 +319,6 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       return;
     }
     this.pendingSlot = null;
-
-    if (reason.assignment_method !== 'appointment') {
-      this.selectedSlot.set(null);
-      this.proceedToRecapOrAuth();
-      return;
-    }
 
     if (reason.skip_doctor_selection || this.selectedDoctor()) {
       this.visitedDoctorStep = false;
@@ -399,6 +451,9 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       return;
     }
     this.currentStep.set(5);
+    if (this.isCallReasonSelected()) {
+      void this.refreshMediaPermissionStates();
+    }
   }
 
   /** Ask for a sign in, inside the wizard, on a fresh choice of form. */
@@ -425,35 +480,50 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   onAuthenticated(): void {
     this.authMode.set(null);
     this.currentStep.set(5);
+    if (this.isCallReasonSelected()) {
+      void this.refreshMediaPermissionStates();
+    }
   }
 
   async continueAnonymously(): Promise<void> {
     if (this.currentStep() === 4) {
       this.anonymousMode.set(true);
       this.currentStep.set(5);
+      if (this.isCallReasonSelected()) {
+        void this.refreshMediaPermissionStates();
+      }
       return;
     }
     const reason = this.selectedReason();
     const slot = this.selectedSlot();
     const doctor = this.selectedDoctor();
+    const isQueue = this.schedulingMode() === 'queue' || (reason?.assignment_method === 'queue');
 
-    if (!reason || !doctor || !slot) {
+    if (!reason || (!isQueue && (!doctor || !slot))) {
       this.showToast(this.t.instant('newRequest.selectReasonWarning'), 'warning');
       return;
     }
 
     this.isSubmitting.set(true);
+    const mode: 'call' | 'chat' = reason.name.toLowerCase().includes('call') ? 'call' : 'chat';
     const payload: {
       reason_id: number;
-      expected_at: string;
-      expected_with_id: number;
+      mode: 'call' | 'chat';
+      scheduling_mode: 'appointment' | 'queue';
+      expected_at?: string;
+      expected_with_id?: number;
       nickname?: string;
       comment?: string;
     } = {
       reason_id: reason.id,
-      expected_at: this.formatSlotIstIso(slot),
-      expected_with_id: (doctor as any).pk ?? doctor.id,
+      mode,
+      scheduling_mode: isQueue ? 'queue' : 'appointment',
     };
+
+    if (!isQueue && slot && doctor) {
+      payload.expected_at = this.formatSlotIstIso(slot);
+      payload.expected_with_id = (doctor as any).pk ?? doctor.id;
+    }
 
     if (this.nickname.trim()) {
       payload.nickname = this.nickname.trim();
@@ -466,7 +536,9 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       const response = await firstValueFrom(this.authService.startAnonymousSession(payload));
       this.isSubmitting.set(false);
       await this.showToast(
-        'Anonymous session booked. All data is temporary and erased when the session ends.',
+        isQueue
+          ? `Joined FIFO walk-in queue (Position #${response.queue_position ?? 1}). All data is temporary.`
+          : 'Anonymous session booked. All data is temporary and erased when the session ends.',
         'success'
       );
       if (response.consultation_id) {
@@ -497,6 +569,8 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       doctor: this.selectedDoctor(),
       reason: this.selectedReason(),
       slot: this.selectedSlot(),
+      schedulingMode: this.schedulingMode(),
+      anonymousMode: this.anonymousMode(),
       customFieldValues: this.customFieldValues,
       comment: this.comment,
     };
@@ -520,6 +594,12 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       this.selectedDoctor.set(draft.doctor ?? null);
       this.selectedReason.set(draft.reason ?? null);
       this.selectedSlot.set(draft.slot ?? null);
+      if (draft.schedulingMode) {
+        this.schedulingMode.set(draft.schedulingMode);
+      }
+      if (draft.anonymousMode !== undefined) {
+        this.anonymousMode.set(draft.anonymousMode);
+      }
       this.customFieldValues = draft.customFieldValues ?? {};
       this.comment = draft.comment ?? '';
       sessionStorage.removeItem(BOOKING_DRAFT_KEY);
@@ -563,7 +643,7 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
         break;
       case 5: {
         const reason = this.selectedReason();
-        if (reason && reason.assignment_method === 'appointment') {
+        if (this.schedulingMode() !== 'queue' && reason && reason.assignment_method === 'appointment') {
           this.currentStep.set(3);
         } else {
           this.currentStep.set(1);
@@ -626,11 +706,12 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       return;
     }
 
+    if (this.anonymousMode()) {
+      await this.continueAnonymously();
+      return;
+    }
+
     if (!this.authService.isAuthenticatedValue) {
-      if (this.anonymousMode()) {
-        await this.continueAnonymously();
-        return;
-      }
       // The session lapsed between the sign-in step and the submission: ask
       // again here, the request is kept as it stands.
       this.saveDraft();
@@ -638,25 +719,32 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
       return;
     }
 
-    let expectedAt: string;
-    if (slot) {
-      expectedAt = this.formatSlotIstIso(slot);
-    } else {
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      tomorrow.setHours(9, 0, 0, 0);
-      expectedAt = tomorrow.toISOString();
-    }
+    const isQueue = this.schedulingMode() === 'queue' || reason.assignment_method === 'queue';
+    const mode: 'call' | 'chat' = reason.name.toLowerCase().includes('call') ? 'call' : 'chat';
 
     const requestData: ConsultationRequestData = {
       reason_id: reason.id,
-      expected_at: expectedAt,
+      scheduling_mode: isQueue ? 'queue' : 'appointment',
+      mode,
       type: 'online',
       comment: this.comment.trim() || ''
     };
 
-    if (doctor) {
-      requestData.expected_with_id = (doctor as any).pk ?? doctor.id;
+    if (!isQueue) {
+      let expectedAt: string;
+      if (slot) {
+        expectedAt = this.formatSlotIstIso(slot);
+      } else {
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        tomorrow.setHours(9, 0, 0, 0);
+        expectedAt = tomorrow.toISOString();
+      }
+      requestData.expected_at = expectedAt;
+
+      if (doctor) {
+        requestData.expected_with_id = (doctor as any).pk ?? doctor.id;
+      }
     }
 
     const cfPayload = Object.entries(this.customFieldValues)
@@ -753,6 +841,9 @@ export class NewRequestPage implements OnInit, OnDestroy, ViewWillEnter {
   }
 
   getExpectedDateTime(): string {
+    if (this.schedulingMode() === 'queue' || this.selectedReason()?.assignment_method === 'queue') {
+      return this.t.instant('newRequest.joinQueue');
+    }
     const slot = this.selectedSlot();
     if (slot) {
       const date = new Date(`${slot.date}T${slot.start_time}`);

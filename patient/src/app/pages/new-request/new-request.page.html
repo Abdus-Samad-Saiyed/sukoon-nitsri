@@ -28,6 +28,50 @@
       @switch (currentStep()) {
         @case (1) {
           <div class="step-content">
+            <h2 class="step-title">{{ 'newRequest.schedulingModeTitle' | translate }}</h2>
+            <div class="booking-mode-grid" role="radiogroup" [attr.aria-label]="'newRequest.schedulingModeTitle' | translate">
+              <button
+                type="button"
+                class="booking-mode-card"
+                [class.selected]="schedulingMode() === 'queue'"
+                [attr.aria-pressed]="schedulingMode() === 'queue'"
+                (click)="setSchedulingMode('queue')">
+                <ion-icon name="flash-outline" aria-hidden="true"></ion-icon>
+                <div class="booking-mode-text">
+                  <strong>{{ 'newRequest.joinQueue' | translate }}</strong>
+                  <span>{{ 'newRequest.joinQueueDesc' | translate }}</span>
+                </div>
+              </button>
+              <button
+                type="button"
+                class="booking-mode-card"
+                [class.selected]="schedulingMode() === 'appointment'"
+                [attr.aria-pressed]="schedulingMode() === 'appointment'"
+                (click)="setSchedulingMode('appointment')">
+                <ion-icon name="calendar-outline" aria-hidden="true"></ion-icon>
+                <div class="booking-mode-text">
+                  <strong>{{ 'newRequest.bookTimeslot' | translate }}</strong>
+                  <span>{{ 'newRequest.bookTimeslotDesc' | translate }}</span>
+                </div>
+              </button>
+            </div>
+
+            <div class="privacy-toggle-card">
+              <button
+                type="button"
+                class="privacy-toggle-btn"
+                [class.active]="anonymousMode()"
+                [attr.aria-pressed]="anonymousMode()"
+                (click)="toggleAnonymousMode()">
+                <ion-icon [name]="anonymousMode() ? 'shield-checkmark' : 'shield-outline'" aria-hidden="true"></ion-icon>
+                <div class="privacy-toggle-text">
+                  <strong>{{ 'newRequest.anonymousOptionTitle' | translate }}</strong>
+                  <span>{{ 'newRequest.anonymousOptionDesc' | translate }}</span>
+                </div>
+                <span class="privacy-pill">{{ anonymousMode() ? 'ON' : 'OFF' }}</span>
+              </button>
+            </div>
+
             <h2 class="step-title">{{ 'newRequest.reasonForVisit' | translate }}</h2>
             <p class="step-description">{{ 'newRequest.selectReasonDesc' | translate }}</p>
             <div class="reason-list">
@@ -39,12 +83,12 @@
                   <div class="reason-details">
                     <p class="reason-name">{{ reason.name }}</p>
                     <p class="reason-type">
-                      @if (reason.assignment_method === 'appointment') {
+                      @if (schedulingMode() === 'queue' || reason.assignment_method !== 'appointment') {
+                        <ion-icon name="flash-outline" aria-hidden="true"></ion-icon>
+                        {{ 'newRequest.joinQueue' | translate }}
+                      } @else {
                         <ion-icon name="calendar-outline" aria-hidden="true"></ion-icon>
                         {{ 'newRequest.scheduled' | translate }}
-                      } @else {
-                        <ion-icon name="flash-outline" aria-hidden="true"></ion-icon>
-                        {{ 'newRequest.immediate' | translate }}
                       }
                       @if (reason.duration) {
                         <span class="reason-duration"> · {{ 'newRequest.duration' | translate:{ duration: reason.duration } }}</span>
@@ -347,6 +391,55 @@
                 [rows]="4"
                 class="comment-input">
               </ion-textarea>
+            </div>
+
+            @if (isCallReasonSelected()) {
+              <div class="media-check-card" [class.granted]="micPermissionState() === 'granted'" [class.denied]="micPermissionState() === 'denied'">
+                <div class="media-check-info">
+                  <ion-icon [name]="micPermissionState() === 'granted' ? 'checkmark-circle' : 'mic-outline'" aria-hidden="true"></ion-icon>
+                  <div>
+                    <strong>{{ 'newRequest.mediaCheckTitle' | translate }}</strong>
+                    <p>
+                      @if (micPermissionState() === 'granted') {
+                        {{ 'newRequest.mediaCheckGranted' | translate }}
+                      } @else if (micPermissionState() === 'denied') {
+                        {{ 'newRequest.mediaCheckDenied' | translate }}
+                      } @else {
+                        {{ 'newRequest.mediaCheckPrompt' | translate }}
+                      }
+                    </p>
+                  </div>
+                </div>
+                @if (micPermissionState() !== 'granted') {
+                  <button
+                    type="button"
+                    class="secondary-action media-check-btn"
+                    [disabled]="requestingMediaPermission()"
+                    (click)="grantCallPermissions()">
+                    @if (requestingMediaPermission()) {
+                      <ion-spinner name="crescent"></ion-spinner>
+                    } @else {
+                      {{ 'newRequest.allowMediaBtn' | translate }}
+                    }
+                  </button>
+                }
+              </div>
+            }
+
+            <div class="privacy-toggle-card">
+              <button
+                type="button"
+                class="privacy-toggle-btn"
+                [class.active]="anonymousMode()"
+                [attr.aria-pressed]="anonymousMode()"
+                (click)="toggleAnonymousMode()">
+                <ion-icon [name]="anonymousMode() ? 'shield-checkmark' : 'shield-outline'" aria-hidden="true"></ion-icon>
+                <div class="privacy-toggle-text">
+                  <strong>{{ 'newRequest.anonymousOptionTitle' | translate }}</strong>
+                  <span>{{ 'newRequest.anonymousOptionDesc' | translate }}</span>
+                </div>
+                <span class="privacy-pill">{{ anonymousMode() ? 'ON' : 'OFF' }}</span>
+              </button>
             </div>
 
             @if (anonymousMode()) {

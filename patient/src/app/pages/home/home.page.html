@@ -27,10 +27,35 @@
     }
     @if (hasReasons() && !currentUser()?.temporary) {
       <div class="new-request-action">
-        <button class="card-btn card-btn-outline" (click)="goToNewRequest()">
+        <button type="button" class="card-btn card-btn-outline" (click)="goToNewAnonymousRequest()">
+          <ion-icon name="shield-checkmark-outline" aria-hidden="true"></ion-icon>
+          <span>{{ 'home.startAnonymousSession' | translate }}</span>
+        </button>
+        <button type="button" class="card-btn card-btn-outline" (click)="goToNewRequest()">
           <ion-icon name="add-outline" aria-hidden="true"></ion-icon>
           <span>{{ 'home.requestConsultation' | translate }}</span>
         </button>
+      </div>
+    }
+
+    @if (queueTurnReady(); as turn) {
+      <div class="queue-turn-banner" role="alert">
+        <div class="queue-turn-info">
+          <ion-icon name="notifications-outline" aria-hidden="true"></ion-icon>
+          <div>
+            <strong>{{ 'home.queueTurnReadyTitle' | translate }}</strong>
+            <p>{{ 'home.queueTurnReadyMessage' | translate:{ name: turn.counsellorName } }}</p>
+          </div>
+        </div>
+        <div class="queue-turn-actions">
+          <button type="button" class="join-button" (click)="handleTurnReadyAction()">
+            <ion-icon [name]="turn.appointmentId ? 'videocam' : 'chatbubbles-outline'" aria-hidden="true"></ion-icon>
+            <span>{{ (turn.appointmentId ? 'home.joinSessionNow' : 'home.openChatNow') | translate }}</span>
+          </button>
+          <button type="button" class="queue-dismiss-btn" (click)="dismissTurnReady()" aria-label="Dismiss">
+            <ion-icon name="close-outline" aria-hidden="true"></ion-icon>
+          </button>
+        </div>
       </div>
     }
 
@@ -124,6 +149,14 @@
               } @else if (hasAppointment(request)) {
                 <div class="cc-appointments">
                   <app-appointment-info [appointment]="request.appointment!"></app-appointment-info>
+                </div>
+              } @else if (isQueuedRequest(request)) {
+                <div class="cc-note cc-note-queue">
+                  <ion-icon name="people-outline" aria-hidden="true"></ion-icon>
+                  <div>
+                    <strong>{{ 'home.queueWaiting' | translate:{ position: request.consultation?.queue_position || 1 } }}</strong>
+                    <span>{{ 'home.queueWaitingHint' | translate }}</span>
+                  </div>
                 </div>
               } @else {
                 <div class="cc-appointments">

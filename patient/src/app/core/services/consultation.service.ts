@@ -30,6 +30,8 @@ export interface ConsultationRequestData {
   expected_with_id?: number;
   expected_at?: string;
   reason_id: number | undefined;
+  scheduling_mode?: 'appointment' | 'queue';
+  mode?: 'call' | 'chat';
   type: 'online' | 'inPerson';
   comment?: string;
   custom_fields?: { field: number; value: string | null }[];

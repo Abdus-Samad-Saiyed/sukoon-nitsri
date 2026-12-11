@@ -253,11 +253,12 @@ export class IncomingCallService {
     this.consultationService
       .claimConsultation(consultationId)
       .subscribe({
-        next: () => {
-          if (appointmentId) {
+        next: (claimed) => {
+          const targetAppointmentId = appointmentId || claimed.next_appointment?.id;
+          if (targetAppointmentId) {
             this.router.navigate(
               [`/${RoutePaths.USER}/${RoutePaths.CONSULTATIONS}`, consultationId],
-              { queryParams: { appointmentId: String(appointmentId), join: 'true' } },
+              { queryParams: { appointmentId: String(targetAppointmentId), join: 'true' } },
             );
             return;
           }

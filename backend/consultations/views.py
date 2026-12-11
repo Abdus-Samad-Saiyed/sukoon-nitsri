@@ -71,11 +71,14 @@ from .models import (
 from .paginations import ConsultationPagination
 from .utils import (
     broadcast_request_claimed,
+    claim_consultation_for_practitioner,
     consultation_access_q,
     campus_booking_reasons,
     get_booking_lead_minutes,
+    get_consultation_queue_position,
     is_anonymous_consultation,
     notify_waiting_queue_on_free,
+    practitioner_has_active_session,
     purge_anonymous_user_data,
     roster_participant_q,
 )
@@ -278,6 +281,7 @@ class ConsultationViewSet(FhirViewSetMixin, CreatedByMixin, viewsets.ModelViewSe
         """Claim an unassigned queued consultation for the current practitioner."""
         consultation = self.get_object()
         with transaction.atomic():
+            User.objects.select_for_update().only("pk").get(pk=request.user.pk)
             locked = Consultation.objects.select_for_update().get(pk=consultation.pk)
             if locked.closed_at is not None:
                 return Response(
@@ -289,12 +293,49 @@ class ConsultationViewSet(FhirViewSetMixin, CreatedByMixin, viewsets.ModelViewSe
                     {"detail": _("This session has already been accepted by another counsellor.")},
                     status=status.HTTP_409_CONFLICT,
                 )
-            locked.owned_by = request.user
-            locked.save(update_fields=["owned_by"])
-            self._attach_owner_to_open_appointments(locked, request.user)
-            transaction.on_commit(
-                lambda c=locked, o=request.user.pk: broadcast_request_claimed(c, o)
+            if locked.owned_by_id is None and locked.group_id and (
+                practitioner_has_active_session(request.user.pk)
+                or get_consultation_queue_position(locked) != 1
+            ):
+                return Response(
+                    {"detail": _("Use Accept next when you are free to take the first waiting student.")},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            claim_consultation_for_practitioner(locked, request.user)
+        serializer = self.get_serializer(locked)
+        return Response(serializer.data)
+
+    @extend_schema(responses=ConsultationSerializer)
+    @action(detail=False, methods=["post"], url_path="claim-next")
+    def claim_next(self, request):
+        """Claim the oldest unassigned queued consultation (FIFO) if counsellor is free."""
+        with transaction.atomic():
+            User.objects.select_for_update().only("pk").get(pk=request.user.pk)
+            if practitioner_has_active_session(request.user.pk):
+                return Response(
+                    {
+                        "detail": _(
+                            "Finish or close your active session before accepting the next student in queue."
+                        )
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+            locked = (
+                Consultation.objects.select_for_update(of=("self",))
+                .filter(
+                    closed_at__isnull=True,
+                    owned_by__isnull=True,
+                    group__users=request.user,
+                )
+                .order_by("created_at", "id")
+                .first()
             )
+            if not locked:
+                return Response(
+                    {"detail": _("No students are currently waiting in the queue.")},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            claim_consultation_for_practitioner(locked, request.user)
         serializer = self.get_serializer(locked)
         return Response(serializer.data)
 
@@ -2136,9 +2177,22 @@ class DashboardPractitionerView(APIView):
             consultations_qs.active.filter(
                 Q(owned_by__isnull=True) | ~has_scheduled_active
             ).distinct()
-        ).order_by("-_unassigned_request", "-created_at")
+        ).order_by("-_unassigned_request", "created_at", "id")
         overdue_total = overdue_qs.count()
         upcoming_total = remaining_appointments.count()
+
+        waiting_queue_qs = (
+            Consultation.objects.filter(
+                closed_at__isnull=True,
+                owned_by__isnull=True,
+                group__users=user,
+            )
+            .select_related("group", "beneficiary", "created_by", "request__reason")
+            .order_by("created_at", "id")
+            .distinct()
+        )
+        waiting_queue_total = waiting_queue_qs.count()
+        is_counsellor_free = not practitioner_has_active_session(user.pk)
 
         return Response(
             {
@@ -2155,6 +2209,13 @@ class DashboardPractitionerView(APIView):
                     context=ctx,
                 ).data,
                 "overdue_total": overdue_total,
+                "waiting_queue": ConsultationSerializer(
+                    waiting_queue_qs[:20],
+                    many=True,
+                    context=ctx,
+                ).data,
+                "waiting_queue_total": waiting_queue_total,
+                "is_counsellor_free": is_counsellor_free,
             },
             status=status.HTTP_200_OK,
         )

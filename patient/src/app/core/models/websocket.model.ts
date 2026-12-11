@@ -161,7 +161,13 @@ export interface AppointmentChangedEvent {
 export interface ConsultationChangedEvent {
   type: 'consultation';
   consultation_id: number;
-  state: 'created' | 'updated' | 'closed';
+  state: 'created' | 'updated' | 'closed' | 'request_claimed' | 'queue_turn_ready';
+  data?: {
+    owned_by_id?: number;
+    owned_by_name?: string;
+    appointment_id?: number | null;
+    mode?: 'call' | 'chat';
+  };
 }
 
 export type UserIncomingEvent =

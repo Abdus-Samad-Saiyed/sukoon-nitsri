@@ -8,6 +8,7 @@ from constance import config
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -36,7 +37,12 @@ from .models import (
     Type,
 )
 
-from .utils import campus_booking_reasons
+from .utils import (
+    campus_booking_reasons,
+    enqueue_walkin_consultation,
+    get_consultation_queue_position,
+    get_consultation_session_mode,
+)
 
 User = get_user_model()
 
@@ -389,6 +395,8 @@ class ConsultationSerializer(CustomFieldsMixin, serializers.ModelSerializer):
     appointments = serializers.SerializerMethodField()
     unread_count = serializers.SerializerMethodField()
     last_read_at = serializers.SerializerMethodField()
+    queue_position = serializers.SerializerMethodField()
+    session_mode = serializers.SerializerMethodField()
     keys = serializers.SerializerMethodField()
     initial_keys = serializers.ListField(
         child=serializers.DictField(),
@@ -421,6 +429,8 @@ class ConsultationSerializer(CustomFieldsMixin, serializers.ModelSerializer):
             "appointments",
             "unread_count",
             "last_read_at",
+            "queue_position",
+            "session_mode",
             "is_encrypted",
             "public_key",
             "public_key_fingerprint",
@@ -439,6 +449,8 @@ class ConsultationSerializer(CustomFieldsMixin, serializers.ModelSerializer):
             "appointments",
             "unread_count",
             "last_read_at",
+            "queue_position",
+            "session_mode",
             "keys",
         ]
 
@@ -453,6 +465,14 @@ class ConsultationSerializer(CustomFieldsMixin, serializers.ModelSerializer):
         if not (user and getattr(user, "is_practitioner", False)):
             data.pop("notes", None)
         return data
+
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
+    def get_queue_position(self, obj):
+        return get_consultation_queue_position(obj)
+
+    @extend_schema_field(serializers.CharField())
+    def get_session_mode(self, obj):
+        return get_consultation_session_mode(obj)
 
     def get_keys(self, obj):
         """Return the ConsultationKey rows the current user can use to
@@ -1529,6 +1549,18 @@ class RequestSerializer(CustomFieldsMixin, serializers.ModelSerializer):
     expected_with_id = serializers.IntegerField(
         write_only=True, required=False, allow_null=True
     )
+    scheduling_mode = serializers.ChoiceField(
+        choices=["appointment", "queue"],
+        required=False,
+        default="appointment",
+        write_only=True,
+    )
+    mode = serializers.ChoiceField(
+        choices=["call", "chat"],
+        required=False,
+        allow_null=True,
+        write_only=True,
+    )
 
     class Meta:
         model = Request
@@ -1539,6 +1571,8 @@ class RequestSerializer(CustomFieldsMixin, serializers.ModelSerializer):
             "expected_with_id",
             "reason",
             "reason_id",
+            "scheduling_mode",
+            "mode",
             "created_by",
             "comment",
             "status",
@@ -1577,17 +1611,38 @@ class RequestSerializer(CustomFieldsMixin, serializers.ModelSerializer):
     def create(self, validated_data):
         reason_id = validated_data.pop("reason_id")
         expected_with_id = validated_data.pop("expected_with_id", None)
+        scheduling_mode = validated_data.pop("scheduling_mode", "appointment")
+        mode = validated_data.pop("mode", None)
 
         user = self.context["request"].user
         reasons = Reason.objects.filter(is_active=True)
         if config.campus_booking_only and not user.is_practitioner:
             reasons = campus_booking_reasons(reasons)
         try:
-            validated_data["reason"] = reasons.get(id=reason_id)
+            reason = reasons.get(id=reason_id)
+            validated_data["reason"] = reason
         except Reason.DoesNotExist:
             raise serializers.ValidationError(
                 "This reason does not exist or is not active."
             )
+
+        is_queue = scheduling_mode == "queue" or reason.assignment_method == "queue"
+        if is_queue:
+            custom_fields_data = validated_data.pop("_custom_fields_data", None)
+            validated_data["expected_at"] = None
+            validated_data["created_by"] = user
+            validated_data.setdefault("beneficiary", user)
+            with transaction.atomic():
+                instance = Request(**validated_data)
+                instance._skip_async_assignment = True
+                instance.save()
+                self._save_custom_fields(instance, custom_fields_data)
+                enqueue_walkin_consultation(
+                    instance,
+                    mode=mode,
+                    is_anonymous=bool(getattr(user, "temporary", False)),
+                )
+            return instance
 
         if expected_with_id:
             try:

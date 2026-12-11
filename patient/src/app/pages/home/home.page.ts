@@ -14,6 +14,7 @@ import {
 import { TranslatePipe } from '@ngx-translate/core';
 import { Subject, firstValueFrom, takeUntil } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
+import { BrowserNotificationService } from '../../core/services/browser-notification.service';
 import { ConsultationService } from '../../core/services/consultation.service';
 import { ConsultationWebSocketService } from '../../core/services/consultation-websocket.service';
 import { EncryptionService } from '../../core/services/encryption.service';
@@ -61,6 +62,7 @@ export class HomePage implements OnInit, OnDestroy {
   private destroy$ = new Subject<void>();
   private t = inject(TranslationService);
   private encryptionService = inject(EncryptionService);
+  private browserNotificationService = inject(BrowserNotificationService);
 
   private chatConsultationPrivateKey: CryptoKey | null = null;
   private chatConsultationPublicKey: string | null = null;
@@ -76,6 +78,12 @@ export class HomePage implements OnInit, OnDestroy {
   isLoading = signal(false);
   appointmentEarlyJoinMinutes = 5; // Default value
   highlightedRequestId = signal<number | null>(null);
+  queueTurnReady = signal<{
+    consultationId: number;
+    counsellorName: string;
+    appointmentId: number | null;
+    mode: 'call' | 'chat';
+  } | null>(null);
 
   totalRequests = computed(() => this.requests().length);
   totalConsultations = computed(() => this.consultations().length);
@@ -279,8 +287,16 @@ export class HomePage implements OnInit, OnDestroy {
 
     this.userWsService.consultationChanged$
       .pipe(takeUntil(this.destroy$))
-      .subscribe(() => {
+      .subscribe(event => {
         this.refreshDashboard();
+        if (event.state === 'queue_turn_ready') {
+          this.onQueueTurnReady({
+            consultationId: event.consultation_id,
+            counsellorName: event.data?.owned_by_name || 'Your counsellor',
+            appointmentId: event.data?.appointment_id ?? null,
+            mode: event.data?.mode === 'call' ? 'call' : 'chat',
+          });
+        }
       });
 
     this.userWsService.consultationMessage$
@@ -318,6 +334,93 @@ export class HomePage implements OnInit, OnDestroy {
 
   goToNewRequest(): void {
     this.navCtrl.navigateForward('/new-request');
+  }
+
+  goToNewAnonymousRequest(): void {
+    this.navCtrl.navigateForward(['/new-request'], {
+      queryParams: { anonymous: '1' },
+    });
+  }
+
+  isQueuedRequest(request: ConsultationRequest): boolean {
+    const c = request.consultation;
+    return !!(c && !c.closed_at && !c.owned_by && c.group);
+  }
+
+  dismissTurnReady(): void {
+    this.queueTurnReady.set(null);
+  }
+
+  handleTurnReadyAction(): void {
+    const turn = this.queueTurnReady();
+    if (!turn) return;
+    this.queueTurnReady.set(null);
+    if (turn.appointmentId) {
+      this.navCtrl.navigateForward(`/consultation/${turn.consultationId}/video`, {
+        queryParams: { appointmentId: turn.appointmentId },
+      });
+      return;
+    }
+    this.openChat(turn.consultationId);
+  }
+
+  private async onQueueTurnReady(info: {
+    consultationId: number;
+    counsellorName: string;
+    appointmentId: number | null;
+    mode: 'call' | 'chat';
+  }): Promise<void> {
+    this.queueTurnReady.set(info);
+    this.playTurnReadyChime();
+
+    const title = this.t.instant('home.queueTurnReadyTitle');
+    const body = this.t.instant('home.queueTurnReadyMessage', {
+      name: info.counsellorName,
+    });
+
+    this.browserNotificationService.showNotification(title, body, () => {
+      this.handleTurnReadyAction();
+    });
+
+    const alert = await this.alertController.create({
+      backdropDismiss: false,
+      header: title,
+      message: body,
+      buttons: [
+        {
+          text: this.t.instant('common.close') || 'Later',
+          role: 'cancel',
+        },
+        {
+          text: info.appointmentId
+            ? this.t.instant('home.joinSessionNow')
+            : this.t.instant('home.openChatNow'),
+          handler: () => {
+            this.handleTurnReadyAction();
+          },
+        },
+      ],
+    });
+    await alert.present();
+  }
+
+  private playTurnReadyChime(): void {
+    try {
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.14);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.45);
+    } catch {
+      // Ignore WebAudio restrictions before user interaction
+    }
   }
 
   getStatusConfig(status: string | undefined): RequestStatus {

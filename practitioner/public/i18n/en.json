@@ -133,7 +133,19 @@
     "pending": "{{count}} pending",
     "upcomingCount": "{{count}} upcoming",
     "noOverdue": "No follow-ups to handle",
-    "overdue": "To handle"
+    "overdue": "To handle",
+    "walkInQueue": "Walk-In Queue (FIFO)",
+    "walkInQueueSubtitle": "Students waiting in arrival order",
+    "acceptNextInQueue": "Accept Next",
+    "acceptingQueue": "Accepting...",
+    "acceptQueueItem": "Accept",
+    "noWaitingInQueue": "No students currently waiting in the walk-in queue",
+    "counsellorBusyHint": "Finish or close your active session to accept the next queued student",
+    "queueCount": "{{count}} waiting",
+    "anonymousStudent": "Anonymous",
+    "callSessionTag": "Video Call",
+    "chatSessionTag": "Chat",
+    "acceptQueueFailed": "Could not accept queue entry"
   },
   "consultations": {
     "searchPlaceholder": "Search sessions...",
@@ -588,7 +600,10 @@
     "joinNow": "Join Now",
     "joinAudioOnly": "Join Audio-Only",
     "cameraOff": "Camera off",
-    "permissionDenied": "Camera/microphone access was denied. Please allow access in your browser settings.",
+    "permissionDenied": "Camera/microphone access is blocked. Allow access in your browser or device settings, then tap Retry.",
+    "permissionPrompt": "Click below to allow camera and microphone access before joining.",
+    "allowPermissions": "Allow Mic & Camera",
+    "retryPermissions": "Retry Permissions",
     "failedAccessDevices": "Failed to access media devices."
   },
   "consultationForm": {
