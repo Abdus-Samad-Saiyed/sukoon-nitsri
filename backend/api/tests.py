@@ -612,6 +612,21 @@ class AnonymousSessionViewTests(TenantTestCase):
         second_cid = second_resp.json()["consultation_id"]
         self.assertEqual(second_resp.json()["queue_position"], 2)
 
+        future_session = Consultation.objects.create(
+            owned_by=self.counsellor,
+            created_by=self.counsellor,
+            beneficiary=student,
+            title="Future booking",
+        )
+        starts_tomorrow = timezone.now() + timedelta(days=1)
+        Appointment.objects.create(
+            consultation=future_session,
+            created_by=self.counsellor,
+            scheduled_at=starts_tomorrow,
+            end_expected_at=starts_tomorrow + timedelta(minutes=30),
+            status="scheduled",
+        )
+
         # Counsellor dashboard shows waiting queue in strict FIFO order and counsellor free
         dash = self.client.get(
             "/api/dashboard/",

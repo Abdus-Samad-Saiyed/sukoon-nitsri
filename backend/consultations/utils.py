@@ -7,7 +7,7 @@ from constance import config
 from core.channel_groups import user_group
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 
@@ -260,8 +260,8 @@ def practitioner_has_active_session(
     exclude_consultation_id=None,
     now=None,
 ):
-    """Return True if ``practitioner_id`` already has an open consultation or live appointment."""
-    from .models import Consultation
+    """Check for an open unscheduled session or an overlapping appointment."""
+    from .models import Appointment, Consultation
 
     if not practitioner_id:
         return False
@@ -270,7 +270,7 @@ def practitioner_has_active_session(
     open_qs = Consultation.objects.filter(
         owned_by_id=practitioner_id,
         closed_at__isnull=True,
-    )
+    ).filter(~Exists(Appointment.objects.filter(consultation_id=OuterRef("pk"))))
     if exclude_consultation_id is not None:
         open_qs = open_qs.exclude(pk=exclude_consultation_id)
     if open_qs.exists():
@@ -679,16 +679,6 @@ def broadcast_request_claimed(consultation, claimed_by_id):
             "pk", flat=True
         )
     )
-    waiting_qs = Consultation.objects.filter(
-        closed_at__isnull=True,
-        owned_by__isnull=True,
-        group_id=consultation.group_id,
-    ).values_list("beneficiary_id", "created_by_id")
-    for b_id, c_id in waiting_qs:
-        if b_id:
-            recipient_ids.add(b_id)
-        if c_id:
-            recipient_ids.add(c_id)
     if getattr(consultation, "beneficiary_id", None):
         recipient_ids.add(consultation.beneficiary_id)
     if getattr(consultation, "created_by_id", None):
@@ -699,6 +689,20 @@ def broadcast_request_claimed(consultation, claimed_by_id):
             async_to_sync(channel_layer.group_send)(user_group(uid), payload)
         except Exception:
             pass
+
+    waiting = Consultation.objects.filter(
+        closed_at__isnull=True, owned_by__isnull=True, group_id=consultation.group_id,
+    ).values_list("pk", "beneficiary_id", "created_by_id")
+    for waiting_id, beneficiary_id, creator_id in waiting:
+        for uid in {beneficiary_id, creator_id} - {None}:
+            try:
+                async_to_sync(channel_layer.group_send)(user_group(uid), {
+                    "type": "consultation",
+                    "consultation_id": waiting_id,
+                    "state": "queue_position_changed",
+                })
+            except Exception:
+                pass
 
 
 def notify_waiting_queue_on_free(practitioner):

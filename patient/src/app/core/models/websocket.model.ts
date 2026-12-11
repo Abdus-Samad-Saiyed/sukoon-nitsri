@@ -161,7 +161,7 @@ export interface AppointmentChangedEvent {
 export interface ConsultationChangedEvent {
   type: 'consultation';
   consultation_id: number;
-  state: 'created' | 'updated' | 'closed' | 'request_claimed' | 'queue_turn_ready';
+  state: 'created' | 'updated' | 'closed' | 'request_claimed' | 'queue_turn_ready' | 'queue_position_changed';
   data?: {
     owned_by_id?: number;
     owned_by_name?: string;
