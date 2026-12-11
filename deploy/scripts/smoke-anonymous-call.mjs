@@ -39,8 +39,11 @@ async function videoStats(page) {
     const streams = [];
     for (const peer of globalThis.smokePeers) {
       if (peer.connectionState !== 'connected') continue;
-      for (const item of (await peer.getStats()).values()) {
+      const stats = await peer.getStats();
+      for (const item of stats.values()) {
         if (!['inbound-rtp', 'outbound-rtp'].includes(item.type) || item.kind !== 'video') continue;
+        const transport = stats.get(item.transportId);
+        const pair = stats.get(transport?.selectedCandidatePairId);
         streams.push({
           id: item.id,
           direction: item.type,
@@ -51,6 +54,7 @@ async function videoStats(page) {
           bytes: item.bytesReceived ?? item.bytesSent,
           at: item.timestamp,
           limit: item.qualityLimitationReason,
+          estimate: pair?.availableOutgoingBitrate,
         });
       }
     }
@@ -58,13 +62,14 @@ async function videoStats(page) {
   });
 }
 
-async function measure(pages) {
+async function measure(pages, { require1440p60 = process.env.SUKOON_SMOKE_REQUIRE_1440P60 === '1' } = {}) {
   const labels = ['Student', 'Counsellor'];
   const warmupMs = Number(process.env.SUKOON_SMOKE_MEDIA_WARMUP_MS ?? 0);
   if (warmupMs > 0) await new Promise(resolve => setTimeout(resolve, warmupMs));
   const first = await Promise.all(pages.map(videoStats));
   await new Promise(resolve => setTimeout(resolve, 5000));
   const last = await Promise.all(pages.map(videoStats));
+  const belowTarget = [];
   for (const [index, streams] of last.entries()) {
     const measured = streams.flatMap(stream => {
       const before = first[index].find(item => item.id === stream.id);
@@ -74,21 +79,28 @@ async function measure(pages) {
         direction: stream.direction, rid: stream.rid, resolution: `${stream.width}x${stream.height}`,
         fps: Math.round((stream.frames - before.frames) / seconds * 10) / 10,
         kbps: Math.round((stream.bytes - before.bytes) * 8 / seconds / 1000),
-        limit: stream.limit,
+        limit: stream.limit, estimateKbps: stream.estimate === undefined ? undefined : Math.round(stream.estimate / 1000),
       }];
     });
     for (const direction of ['inbound-rtp', 'outbound-rtp']) {
       assert(measured.some(stream => stream.direction === direction), `${labels[index]} ${direction} video flowed`);
     }
     console.log(`${labels[index]} 1440p60 preference, five-second RTP sample ${JSON.stringify(measured)}`);
-    if (process.env.SUKOON_SMOKE_REQUIRE_1440P60 === '1') {
+    const capture = await pages[index].evaluate(() => {
+      const settings = document.querySelector('.video-grid .local-tile video')?.srcObject?.getVideoTracks()[0]?.getSettings();
+      return settings && { width: settings.width, height: settings.height, fps: settings.frameRate };
+    });
+    if (capture) console.log(`${labels[index]} camera capture ${JSON.stringify(capture)}`);
+    if (require1440p60) {
       for (const direction of ['inbound-rtp', 'outbound-rtp']) {
-        assert(measured.some(stream => stream.direction === direction &&
-          ['2560x1440', '1440x2560'].includes(stream.resolution) && stream.fps >= 55),
-        `${labels[index]} did not sustain at least 55 fps at 1440p on ${direction}`);
+        if (!measured.some(stream => stream.direction === direction &&
+          ['2560x1440', '1440x2560'].includes(stream.resolution) && stream.fps >= 55)) {
+          belowTarget.push(`${labels[index]} ${direction}`);
+        }
       }
     }
   }
+  assert.equal(belowTarget.length, 0, `Streams below 1440p at 55 fps: ${belowTarget.join(', ')}`);
 }
 
 try {
@@ -131,6 +143,20 @@ try {
   await Promise.all([student, staff].map(page => page.waitForFunction(() =>
     [...document.querySelectorAll('.video-grid video[id^="video-"]')].some(video => video.videoWidth > 0))));
   await measure([student, staff]);
+
+  if (process.env.SUKOON_SMOKE_SWITCH_QUALITY === '1') {
+    const quality = staff.getByRole('button', { name: 'Video quality', exact: true });
+    await quality.click();
+    await staff.getByRole('button', { name: /^720p30/ }).click();
+    await student.waitForFunction(() => [...document.querySelectorAll('.video-grid video[id^="video-"]')]
+      .some(video => video.videoWidth > 0 && video.videoWidth <= 1280 && video.videoHeight <= 720));
+    await quality.click();
+    await staff.getByRole('button', { name: /^1440p60/ }).click();
+    await student.waitForFunction(() => [...document.querySelectorAll('.video-grid video[id^="video-"]')]
+      .some(video => video.videoWidth === 2560 && video.videoHeight === 1440));
+    console.log('Counsellor switched to 720p and back to 1440p during the call.');
+    await measure([student, staff], { require1440p60: false });
+  }
 
   const missedEvent = await openPage();
   await missedEvent.routeWebSocket(/\/ws\/user\//, socket => {
