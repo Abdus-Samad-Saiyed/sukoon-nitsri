@@ -60,6 +60,8 @@ async function videoStats(page) {
 
 async function measure(pages) {
   const labels = ['Student', 'Counsellor'];
+  const warmupMs = Number(process.env.SUKOON_SMOKE_MEDIA_WARMUP_MS ?? 0);
+  if (warmupMs > 0) await new Promise(resolve => setTimeout(resolve, warmupMs));
   const first = await Promise.all(pages.map(videoStats));
   await new Promise(resolve => setTimeout(resolve, 5000));
   const last = await Promise.all(pages.map(videoStats));
@@ -79,6 +81,13 @@ async function measure(pages) {
       assert(measured.some(stream => stream.direction === direction), `${labels[index]} ${direction} video flowed`);
     }
     console.log(`${labels[index]} 1440p60 preference, five-second RTP sample ${JSON.stringify(measured)}`);
+    if (process.env.SUKOON_SMOKE_REQUIRE_1440P60 === '1') {
+      for (const direction of ['inbound-rtp', 'outbound-rtp']) {
+        assert(measured.some(stream => stream.direction === direction &&
+          ['2560x1440', '1440x2560'].includes(stream.resolution) && stream.fps >= 55),
+        `${labels[index]} did not sustain at least 55 fps at 1440p on ${direction}`);
+      }
+    }
   }
 }
 

@@ -418,7 +418,8 @@ export class LiveKitService implements OnDestroy {
 
     this.isTogglingCamera = true;
     try {
-      await this.room.localParticipant.setCameraEnabled(enable);
+      const singleLayer = this.videoQualitySubject.value.selected === '1440p60' && !this.isBlurActive();
+      await this.room.localParticipant.setCameraEnabled(enable, undefined, { simulcast: !singleLayer });
       this.updateLocalTrackStates();
       if (enable) {
         await this.applyLocalVideoQuality(this.videoQualitySubject.value.effective, false);
@@ -680,14 +681,12 @@ export class LiveKitService implements OnDestroy {
     tier: Exclude<VideoQualityPreset, 'auto'>,
   ): void {
     const spec = getVideoQualitySpec(tier);
-    const lkQuality =
-      spec.subscriberQuality === 'low'
-        ? VideoQuality.LOW
-        : spec.subscriberQuality === 'medium'
-          ? VideoQuality.MEDIUM
-          : VideoQuality.HIGH;
-    pub.setVideoQuality(lkQuality);
-    pub.setVideoDimensions({ width: spec.width, height: spec.height });
+    if (tier === '1440p60') {
+      // The SDK clears the quality setting when dimensions are set.
+      pub.setVideoQuality(VideoQuality.HIGH);
+    } else {
+      pub.setVideoDimensions({ width: spec.width, height: spec.height });
+    }
     pub.setVideoFPS(spec.frameRate);
   }
 
@@ -707,20 +706,25 @@ export class LiveKitService implements OnDestroy {
     if (!track || track.isMuted) return;
 
     const spec = getVideoQualitySpec(effectiveCaptureTier);
-    const lkQuality =
-      spec.subscriberQuality === 'low'
-        ? VideoQuality.LOW
-        : spec.subscriberQuality === 'medium'
-          ? VideoQuality.MEDIUM
-          : VideoQuality.HIGH;
-    track.setPublishingQuality(lkQuality);
-
     if (restartIfActive) {
       try {
         await track.restartTrack(captureOpts);
       } catch {
         // Ignore restart failure if device only supports fallback constraints
       }
+    }
+    const simulcast = this.videoQualitySubject.value.selected !== '1440p60' ||
+      effectiveCaptureTier !== '1440p60';
+    if (cameraPub?.options?.simulcast !== simulcast) {
+      // Explicit 1440p uses one encoder so lower layers don't compete with it.
+      // The browser can still scale down this stream under congestion.
+      const participant = this.room.localParticipant;
+      await participant.unpublishTrack(track, false);
+      await participant.publishTrack(track, {
+        ...cameraPub?.options,
+        simulcast,
+        videoEncoding: { maxBitrate: spec.maxBitrate, maxFramerate: spec.frameRate },
+      });
     }
     await this.capSenderBitrate(track, spec.maxBitrate, spec.frameRate);
   }
@@ -805,6 +809,7 @@ export class LiveKitService implements OnDestroy {
     if (!enabled) {
       if (cameraTrack.getProcessor()) {
         await cameraTrack.stopProcessor();
+        await this.applyLocalVideoQuality(this.videoQualitySubject.value.effective, true);
       }
       return;
     }
