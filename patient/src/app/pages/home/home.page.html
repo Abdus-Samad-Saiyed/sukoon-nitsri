@@ -48,7 +48,7 @@
           </div>
         </div>
         <div class="queue-turn-actions">
-          <button type="button" class="join-button" (click)="handleTurnReadyAction()">
+          <button type="button" class="card-btn queue-turn-join" (click)="handleTurnReadyAction()">
             <ion-icon [name]="turn.appointmentId ? 'videocam' : 'chatbubbles-outline'" aria-hidden="true"></ion-icon>
             <span>{{ (turn.appointmentId ? 'home.joinSessionNow' : 'home.openChatNow') | translate }}</span>
           </button>

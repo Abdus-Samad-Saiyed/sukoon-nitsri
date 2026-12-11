@@ -98,6 +98,16 @@
       font-size: 18px;
     }
 
+    &.queue-turn-join {
+      min-height: 44px;
+      background: var(--app-teal);
+      color: #fff;
+
+      &:hover {
+        background: var(--app-teal-dark);
+      }
+    }
+
     &.card-btn-outline {
       background: #fff;
       color: var(--app-teal-dark);

@@ -795,6 +795,8 @@
     "closeConsultationMessageWithDeletion": "Do you want to close this follow-up? It will be automatically deleted after {{hours}} hour(s).",
     "close": "Close",
     "consultationClosed": "Follow-up Closed",
+    "anonymousSessionEnded": "This anonymous session has ended.",
+    "sessionNoLongerAvailable": "This session is no longer available.",
     "consultationClosedMessage": "Follow-up closed successfully",
     "errorClosingConsultation": "Error Closing Follow-up",
     "reopenConsultationTitle": "Reopen Follow-up",

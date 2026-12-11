@@ -839,6 +839,29 @@ app-search-bar {
 .comment-section {
   margin-bottom: var(--app-spacing-xl);
 
+  .anonymous-alias-input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid var(--app-border);
+    border-radius: 8px;
+    background: var(--app-surface);
+    color: var(--app-ink-1);
+    font: inherit;
+
+    &:focus-visible {
+      outline: 2px solid var(--app-teal);
+      outline-offset: 2px;
+    }
+  }
+
+  .anonymous-alias-hint {
+    margin: 6px 0 0;
+    color: var(--app-ink-2);
+    font-size: 0.875rem;
+  }
+
   .comment-label {
     display: flex;
     align-items: center;

@@ -629,8 +629,6 @@ def notify_student_queue_turn_ready(consultation, practitioner, appointment_id=N
             {
                 "title": "Your counselling turn has arrived",
                 "body": body,
-                "icon": "/assets/icons/icon-192x192.png",
-                "badge": "/assets/icons/icon-72x72.png",
                 "data": {
                     "consultation_id": consultation.pk,
                     "appointment_id": appointment_id,

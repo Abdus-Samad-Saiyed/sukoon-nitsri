@@ -444,14 +444,15 @@
 
             @if (anonymousMode()) {
               <div class="comment-section">
-                <label class="field-label" for="anon-nickname-input">Display alias (optional)</label>
+                <label class="comment-label" for="anon-nickname-input">Display alias (optional)</label>
                 <input
                   id="anon-nickname-input"
                   type="text"
-                  class="custom-field-input"
+                  class="anonymous-alias-input"
                   maxlength="40"
                   [(ngModel)]="nickname"
-                  placeholder="Leave blank for an auto-generated alias" />
+                  aria-describedby="anon-alias-hint" />
+                <p id="anon-alias-hint" class="anonymous-alias-hint">Leave blank for an auto-generated alias.</p>
               </div>
             }
 

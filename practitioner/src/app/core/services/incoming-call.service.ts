@@ -159,7 +159,7 @@ export class IncomingCallService {
 
   private playRingtone(): void {
     try {
-      this.audioElement = new Audio('/audio/ringtone.mp3');
+      this.audioElement = new Audio(new URL('audio/ringtone.mp3', document.baseURI).href);
       this.audioElement.loop = false;
       this.audioElement.play().catch(() => undefined);
     } catch {

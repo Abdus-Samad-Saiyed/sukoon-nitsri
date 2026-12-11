@@ -215,6 +215,7 @@ export class ConsultationDetail implements OnInit, OnDestroy {
   // clinical notes before the consultation is closed.
   showCloseConsultationModal = signal(false);
   isClosingConsultation = signal(false);
+  private leavingRemovedConsultation = false;
   closeConsultationMessage = signal('');
   closeConsultationNotes = new FormControl<string>('', { nonNullable: true });
 
@@ -392,6 +393,7 @@ export class ConsultationDetail implements OnInit, OnDestroy {
 
     this.route.params.pipe(takeUntil(this.destroy$)).subscribe(params => {
       this.consultationId = +params['id'];
+      this.leavingRemovedConsultation = false;
 
       // If an appointmentId is in the URL, widen the filter to "all" so the
       // appointment is visible whether it is upcoming or past.
@@ -687,8 +689,11 @@ export class ConsultationDetail implements OnInit, OnDestroy {
       .pipe(takeUntil(this.destroy$))
       .subscribe(event => {
         if (event.consultation_id !== this.consultationId) return;
-        if (event.state !== 'updated') return;
-        this.loadConsultation(true);
+        if (event.state === 'deleted' && !this.isClosingConsultation()) {
+          this.leaveRemovedConsultation();
+        } else if (event.state === 'updated') {
+          this.loadConsultation(true);
+        }
       });
 
     this.wsService.userOnlineStatus$
@@ -971,6 +976,7 @@ export class ConsultationDetail implements OnInit, OnDestroy {
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: consultation => {
+          if (this.leavingRemovedConsultation) return;
           if (!this.unreadSeparatorTimestamp()) {
             this.unreadSeparatorTimestamp.set(consultation.last_read_at || null);
           }
@@ -985,6 +991,11 @@ export class ConsultationDetail implements OnInit, OnDestroy {
         },
         error: error => {
           this.isLoadingConsultation.set(false);
+          if (this.leavingRemovedConsultation) return;
+          if (error.status === 404 && this.consultation()?.temporary) {
+            this.leaveRemovedConsultation();
+            return;
+          }
           this.toasterService.show(
             'error',
             this.t.instant('consultationDetail.errorLoadingConsultation'),
@@ -1390,6 +1401,22 @@ export class ConsultationDetail implements OnInit, OnDestroy {
     this.showCloseConsultationModal.set(true);
   }
 
+  private leaveRemovedConsultation(): void {
+    if (this.leavingRemovedConsultation) return;
+    this.leavingRemovedConsultation = true;
+    const temporary = this.consultation()?.temporary;
+    this.consultation.set(null);
+    this.showCloseConsultationModal.set(false);
+    this.isClosingConsultation.set(false);
+    if (this.activeCallService.activeCall()?.consultationId === this.consultationId) {
+      this.activeCallService.endCall();
+    }
+    this.toasterService.show('info', this.t.instant(temporary
+      ? 'consultationDetail.anonymousSessionEnded'
+      : 'consultationDetail.sessionNoLongerAvailable'));
+    void this.router.navigate([`/${RoutePaths.USER}/${RoutePaths.CONSULTATIONS}`], { replaceUrl: true });
+  }
+
   confirmCloseConsultation(): void {
     const consultation = this.consultation();
     if (!consultation || this.isClosingConsultation()) return;
@@ -1425,6 +1452,10 @@ export class ConsultationDetail implements OnInit, OnDestroy {
         },
         error: error => {
           this.isClosingConsultation.set(false);
+          if (error.status === 404 && consultation.temporary) {
+            this.leaveRemovedConsultation();
+            return;
+          }
           this.toasterService.show(
             'error',
             this.t.instant('consultationDetail.errorClosingConsultation'),
