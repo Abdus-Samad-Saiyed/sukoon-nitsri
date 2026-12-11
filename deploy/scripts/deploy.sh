@@ -1367,9 +1367,12 @@ verify_deployment() {
   local port="${GATEWAY_PORT:-8090}" domain="${TENANT_PRIMARY_DOMAIN}"
   local path status
   "${DC[@]}" ps
+  # Docker DNS can briefly leave Nginx using a replaced container's address.
   for path in / /en/admin/login/ /student/ /student/anonymous /counsellor/ /api/config/ /api/health/; do
-    if ! status="$(curl -fsS --max-time 10 -o /dev/null -w '%{http_code}' -H "Host: ${domain}" "http://127.0.0.1:${port}${path}")"; then
-      error "Gateway check failed for ${domain}${path}. Check Compose logs for api and gateway."
+    if ! status="$(curl -fsS --max-time 5 --retry 6 --retry-connrefused \
+      --retry-delay 5 --retry-max-time 35 -o /dev/null -w '%{http_code}' \
+      -H "Host: ${domain}" "http://127.0.0.1:${port}${path}")"; then
+      error "Gateway check failed for ${domain}${path} (HTTP ${status:-000}). Check Compose logs for gateway, patient, practitioner, admin, and api."
       return 1
     fi
     printf "  %-24s HTTP %s\n" "${path}" "${status}"
