@@ -419,7 +419,10 @@ export class LiveKitService implements OnDestroy {
     this.isTogglingCamera = true;
     try {
       const singleLayer = this.videoQualitySubject.value.selected === '1440p60' && !this.isBlurActive();
-      await this.room.localParticipant.setCameraEnabled(enable, undefined, { simulcast: !singleLayer });
+      await this.room.localParticipant.setCameraEnabled(enable, undefined, {
+        simulcast: !singleLayer,
+        degradationPreference: singleLayer ? 'maintain-resolution' : 'balanced',
+      });
       this.updateLocalTrackStates();
       if (enable) {
         await this.applyLocalVideoQuality(this.videoQualitySubject.value.effective, false);
@@ -723,6 +726,7 @@ export class LiveKitService implements OnDestroy {
       await participant.publishTrack(track, {
         ...cameraPub?.options,
         simulcast,
+        degradationPreference: simulcast ? 'balanced' : 'maintain-resolution',
         videoEncoding: { maxBitrate: spec.maxBitrate, maxFramerate: spec.frameRate },
       });
     }
