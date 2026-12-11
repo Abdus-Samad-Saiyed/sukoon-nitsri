@@ -68,7 +68,6 @@ export class IncomingCallService {
     this.currentCallData = data;
     this.playRingtone();
     this.startTimeout();
-    this.showSystemNotification(data);
 
     this.toasterService.show('neutral', `${data.callerName}`, this.t.instant('incomingCall.isCalling'), {
       id: INCOMING_CALL_TOAST_ID,
@@ -80,17 +79,26 @@ export class IncomingCallService {
         { label: this.t.instant('incomingCall.decline'), callback: () => this.dismissIncomingCall() },
       ],
     });
+    this.showSystemNotification(data);
+  }
+
+  private createSystemNotification(title: string, options: NotificationOptions): Notification | undefined {
+    if (!('Notification' in window) || Notification.permission !== 'granted') {
+      return undefined;
+    }
+    try {
+      return new Notification(title, options);
+    } catch {
+      // Mobile browsers can reject page notifications after granting permission.
+      return undefined;
+    }
   }
 
   private showSystemNotification(data: IncomingCallData): void {
-    if (!('Notification' in window) || Notification.permission !== 'granted') {
-      return;
-    }
-
     const title = this.t.instant('incomingCall.isCalling');
     const body = data.callerName;
 
-    this.currentNotification = new Notification(title, {
+    const notification = this.createSystemNotification(title, {
       body,
       icon: 'images/logo.svg',
       badge: 'images/logo.svg',
@@ -98,8 +106,10 @@ export class IncomingCallService {
       requireInteraction: true,
       silent: false,
     });
+    if (!notification) return;
 
-    this.currentNotification.onclick = () => {
+    this.currentNotification = notification;
+    notification.onclick = () => {
       window.focus();
       this.currentNotification?.close();
     };
@@ -181,7 +191,6 @@ export class IncomingCallService {
 
   showRequestAssigned(data: RequestAssignedData): void {
     this.playRingtone();
-    this.showRequestSystemNotification(data);
 
     const isPriority = !!(data.priority || data.isAnonymous);
     const subtitle = data.reasonName
@@ -222,6 +231,7 @@ export class IncomingCallService {
         ],
       },
     );
+    this.showRequestSystemNotification(data);
   }
 
   dismissRequestToast(consultationId: number): void {
@@ -267,16 +277,12 @@ export class IncomingCallService {
   }
 
   private showRequestSystemNotification(data: RequestAssignedData): void {
-    if (!('Notification' in window) || Notification.permission !== 'granted') {
-      return;
-    }
-
     const title = this.t.instant('incomingCall.requestAssigned', { name: data.requesterName });
     const body = data.reasonName
       ? `${data.queueName} — ${data.reasonName}`
       : data.queueName;
 
-    const notification = new Notification(title, {
+    const notification = this.createSystemNotification(title, {
       body,
       icon: 'images/logo.svg',
       badge: 'images/logo.svg',
@@ -284,6 +290,7 @@ export class IncomingCallService {
       requireInteraction: false,
       silent: false,
     });
+    if (!notification) return;
 
     notification.onclick = () => {
       window.focus();

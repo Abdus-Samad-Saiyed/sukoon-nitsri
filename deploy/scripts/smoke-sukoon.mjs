@@ -119,6 +119,18 @@ try {
 
   async function openCounsellor(email) {
     const page = await openPage();
+    if (process.env.SUKOON_SMOKE_UNSUPPORTED_NOTIFICATIONS === '1') {
+      await page.addInitScript(() => {
+        globalThis.Notification = new Proxy(globalThis.Notification, {
+          get(target, property) {
+            return property === 'permission' ? 'granted' : Reflect.get(target, property);
+          },
+          construct() {
+            throw new TypeError('Page notifications are unavailable in this browser');
+          },
+        });
+      });
+    }
     if (guestEmail) await observeMedia(page);
     await page.goto(new URL('/counsellor/', base).href);
     await page.locator('input[type=email]').fill(email);
