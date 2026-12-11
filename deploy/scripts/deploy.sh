@@ -1417,6 +1417,10 @@ cleanup_images() {
 
 main() {
   parse_args "$@"
+  if [ "${RECONFIGURE}" = "yes" ] && [ -f /etc/haproxy/sukoon-cert-lineage ]; then
+    error "This host has a TURN/TLS proxy. Update its HTTPS and TURN certificate configuration together before using --reconfigure."
+    return 1
+  fi
   preflight
   prompt_options
   confirm_plan

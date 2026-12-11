@@ -357,7 +357,7 @@ services:
       retries: 5
 
   livekit:
-    image: ${LIVEKIT_IMAGE:-docker.io/livekit/livekit-server:v1.13.11}
+    image: ${LIVEKIT_IMAGE:-docker.io/livekit/livekit-server:v1.14.0}
     command: --config /etc/livekit.yaml
     restart: always
     logging: *default-logging
@@ -371,7 +371,7 @@ services:
     # numbers it reads from its own config in the ICE candidates, so Docker must
     # not remap them.
     ports:
-      - "${LIVEKIT_PORT:-7880}:7880"
+      - "${LIVEKIT_BIND:-0.0.0.0}:${LIVEKIT_PORT:-7880}:7880"
       - "7881:7881"
       - "7882:7882/udp"
       # Embedded TURN server, plain UDP, no certificate needed.
@@ -380,9 +380,7 @@ services:
       # in livekit/livekit.yaml. Keep the two in sync: a relay port that is not
       # published here is advertised to the clients but unreachable.
       - "30000-30100:30000-30100/udp"
-      # TURN over TLS, off in livekit/livekit.yaml: uncomment when enabling it
-      # there, it needs a real domain and a certificate.
-      # - "${LIVEKIT_TURN_TLS_PORT:-5349}:5349"
+      # See deploy/livekit-turn.compose.yml for the optional TURN/TLS listener.
     depends_on:
       redis:
         condition: service_healthy

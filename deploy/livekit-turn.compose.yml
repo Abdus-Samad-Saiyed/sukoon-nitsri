@@ -1,0 +1,6 @@
+services:
+  livekit:
+    ports:
+      - "127.0.0.1:5349:5349/tcp"
+    volumes:
+      - ./data/livekit-turn.yaml:/etc/livekit.yaml:ro
