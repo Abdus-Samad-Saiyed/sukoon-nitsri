@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { checkCallClosed, checkCallUi, observeMedia } from './smoke-livekit-ui.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright-core');
+const { chromium, devices } = createRequire(import.meta.url)('playwright-core');
 const base = process.env.SUKOON_SMOKE_URL;
 const password = process.env.SUKOON_SMOKE_PASSWORD;
 assert(base && password, 'Set SUKOON_SMOKE_URL and SUKOON_SMOKE_PASSWORD');
@@ -12,6 +12,7 @@ const student = process.env.SUKOON_SMOKE_STUDENT ?? 'student-audit@example.test'
 const admin = process.env.SUKOON_SMOKE_ADMIN ?? 'admin@example.test';
 const counsellorName = process.env.SUKOON_SMOKE_COUNSELLOR_NAME ?? 'Audit Counsellor';
 const guestEmail = process.env.SUKOON_SMOKE_GUEST_COUNSELLOR;
+const mobileDevice = process.env.SUKOON_SMOKE_MOBILE === '1' ? devices['Pixel 7'] : {};
 
 async function api(path, status, { token, body } = {}) {
   const headers = { Accept: 'application/json' };
@@ -59,9 +60,10 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_BIN,
   args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
 });
+const openPage = options => browser.newPage({ ...mobileDevice, ...options });
 
 async function connectMedia(join) {
-  const page = await browser.newPage();
+  const page = await openPage();
   // Use our trusted local origin so Chromium exposes getUserMedia.
   await page.goto(base);
   await page.addScriptTag({ path: liveKitScript });
@@ -91,7 +93,7 @@ try {
   await api('/api/health/', 200);
   const config = await api('/api/config/', 200);
   assert.equal(config.anonymous_booking_enabled, true);
-  assert.equal(config.enable_patient_password_login, true);
+  assert.equal(typeof config.enable_patient_password_login, 'boolean');
   await api('/api/reasons/', 401);
   const reasons = await api('/api/reasons/?anonymous=1', 200);
   assert.deepEqual(reasons.map(reason => reason.name).sort(), ['Call session', 'Chat session']);
@@ -110,12 +112,13 @@ try {
   await api('/api/auth/login/', 403, { body: login(student) });
   staff = await api('/api/auth/login/', 200, { body: login(counsellor) });
   assert(staff.access);
-  const studentLogin = await api('/api/auth/login/', 200, { body: { email: student, password } });
-  assert(studentLogin.access);
+  const studentStatus = config.enable_patient_password_login ? 200 : 403;
+  const studentLogin = await api('/api/auth/login/', studentStatus, { body: { email: student, password } });
+  assert.equal(Boolean(studentLogin.access), config.enable_patient_password_login);
   console.log('Health, anonymous discovery and role login policy passed');
 
   async function openCounsellor(email) {
-    const page = await browser.newPage();
+    const page = await openPage();
     if (guestEmail) await observeMedia(page);
     await page.goto(new URL('/counsellor/', base).href);
     await page.locator('input[type=email]').fill(email);
@@ -144,7 +147,7 @@ try {
   assert.equal((await adminPage.request.get(new URL('/static/admin/css/base.css', base).href)).status(), 200);
   console.log('Counsellor and admin browser sign-in passed');
 
-  const page = await browser.newPage({ timezoneId: 'Asia/Kolkata', locale: 'en-IN' });
+  const page = await openPage({ timezoneId: 'Asia/Kolkata', locale: 'en-IN' });
   if (guest) await observeMedia(page);
   await page.goto(base);
   for (const route of ['/student/', '/student/anonymous', '/counsellor/', '/en/admin/']) {

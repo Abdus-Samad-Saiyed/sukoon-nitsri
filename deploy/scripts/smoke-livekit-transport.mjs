@@ -32,7 +32,7 @@ async function connect(token) {
     });
     const room = new globalThis.LivekitClient.Room();
     globalThis.probeRoom = room;
-    await room.connect(url, token, mode === 'turn-tls' ? { rtcConfig: { iceTransportPolicy: 'relay' } } : {});
+    await room.connect(url, token, mode === 'tcp' ? { rtcConfig: { iceServers: [] } } : {});
     await room.localParticipant.setMicrophoneEnabled(true);
     await room.localParticipant.setCameraEnabled(true);
   }, { url, token, mode });

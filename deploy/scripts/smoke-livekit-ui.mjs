@@ -26,8 +26,13 @@ async function mediaStats(page) {
       for (const item of stats.values()) {
         if (item.type === 'transport' && item.selectedCandidatePairId) {
           const pair = stats.get(item.selectedCandidatePairId);
+          const local = stats.get(pair?.localCandidateId);
           const remote = stats.get(pair?.remoteCandidateId);
-          if (remote) protocols.add(remote.protocol);
+          if (local?.candidateType === 'relay' && local.relayProtocol) {
+            protocols.add(`turn-${local.relayProtocol}`);
+          } else if (remote) {
+            protocols.add(remote.protocol);
+          }
         }
         if (item.type === 'inbound-rtp') {
           inbound[item.id] = { kind: item.kind, packets: item.packetsReceived, frames: item.framesDecoded ?? 0 };
@@ -78,6 +83,12 @@ async function verifyMedia(pages, stage, { withVideo = true } = {}) {
     }
     if (failures.length === 0) {
       const media = withVideo ? 'audio packets and video frames' : 'audio only';
+      const expectedTransport = process.env.SUKOON_SMOKE_MEDIA_PATH;
+      if (expectedTransport) {
+        for (const stats of last) {
+          assert.deepEqual(stats.protocols, [expectedTransport], `${stage}: selected ICE transport`);
+        }
+      }
       console.log(`${stage}: ${pages.length} clients sent and received ${media}. ICE: ${last.map(s => s.protocols.join('+')).join(', ')}`);
       return;
     }

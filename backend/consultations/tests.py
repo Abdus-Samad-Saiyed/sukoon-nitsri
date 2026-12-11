@@ -361,6 +361,22 @@ class AssignmentManagerTest(TenantTestCase):
             assignment_method="appointment",
         )
 
+    def test_appointment_request_without_slot_has_actionable_refusal(self):
+        from .assignments import AssignmentException, AssignmentManager
+        from .models import RequestStatus
+
+        request = Request.objects.create(created_by=self.patient, reason=self.reason)
+
+        with self.assertRaisesMessage(AssignmentException, "Choose an available time slot"):
+            with AssignmentManager(request) as assignment:
+                assignment.handler.process()
+
+        request.refresh_from_db()
+        self.assertEqual(request.status, RequestStatus.refused)
+        self.assertEqual(request.refused_reason, "Choose an available time slot to book this session.")
+        self.assertIsNone(request.appointment_id)
+        self.assertIsNone(request.consultation_id)
+
     def test_request_status_refused_on_exception(self):
         """Test that request status is set to refused when an exception occurs"""
         from .assignments import AssignmentManager

@@ -25,3 +25,5 @@ node deploy/scripts/smoke-livekit-transport.mjs turn-tls /path/to/livekit-client
 ```
 
 Block UDP for the test browser with a process-scoped firewall rule before both runs. Also block TCP 7881 for the relay run. The probe requires inbound and outbound audio packets and video frames on the selected transport for both participants. Remove the temporary firewall rules and credentials when the run completes.
+
+For a mobile call smoke with the shipped Student and Counsellor apps, run `smoke-sukoon.mjs` against a disposable tenant with `SUKOON_SMOKE_MOBILE=1` and a guest counsellor. Set `SUKOON_SMOKE_MEDIA_PATH=turn-tls` to require the relay during each call stage.

@@ -350,7 +350,9 @@ export class VideoConsultationComponent implements OnInit, OnDestroy, OnChanges 
       .pipe(takeUntil(this.destroy$))
       .subscribe(error => {
         this.errorMessage = error;
-        this.toasterService.show('error', this.t.instant('videoConsultation.error'), error);
+        if (!this.isLoading) {
+          this.toasterService.show('error', this.t.instant('videoConsultation.error'), error);
+        }
         this.cdr.markForCheck();
       });
 

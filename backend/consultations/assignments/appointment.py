@@ -26,6 +26,9 @@ class AssignmentHandler(BaseAssignmentHandler):
             AssignmentResult: Result containing consultation, appointment or error
         """
 
+        if self.request.expected_at is None:
+            raise AssignmentException("Choose an available time slot to book this session.")
+
         # Find available doctor
         doctor = self._find_available_doctor()
         if not doctor:
