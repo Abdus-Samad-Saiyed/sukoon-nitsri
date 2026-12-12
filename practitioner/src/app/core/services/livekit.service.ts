@@ -1,5 +1,5 @@
 import { Injectable, OnDestroy } from '@angular/core';
-import { BehaviorSubject, Observable, Subject } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, Subscription, exhaustMap, timer } from 'rxjs';
 import {
   Room,
   RoomEvent,
@@ -77,6 +77,7 @@ export class LiveKitService implements OnDestroy {
   private isTogglingMicrophone = false;
   private isTogglingCamera = false;
   private activeCameraDeviceId: string | undefined;
+  private cameraAdaptation?: Subscription;
   private visibilityHandler: (() => void) | null = null;
 
   public connectionStatus$: Observable<ConnectionStatus> = this.connectionStatusSubject.asObservable();
@@ -420,11 +421,13 @@ export class LiveKitService implements OnDestroy {
       const singleLayer = this.videoQualitySubject.value.selected === '1440p60' && !this.isBlurActive();
       await this.room.localParticipant.setCameraEnabled(enable, undefined, {
         simulcast: !singleLayer,
-        degradationPreference: singleLayer ? 'maintain-resolution' : 'balanced',
+        degradationPreference: singleLayer ? 'maintain-framerate' : 'balanced',
       });
       this.updateLocalTrackStates();
       if (enable) {
         await this.applyLocalVideoQuality(this.videoQualitySubject.value.effective, false);
+      } else {
+        this.cameraAdaptation?.unsubscribe();
       }
     } catch (error) {
       if (
@@ -698,6 +701,7 @@ export class LiveKitService implements OnDestroy {
     if (!this.room?.localParticipant) return;
     const effectiveCaptureTier: Exclude<VideoQualityPreset, 'auto'> =
       this.isBlurActive() && (tier === '1440p60' || tier === '1080p60') ? '720p30' : tier;
+    this.cameraAdaptation?.unsubscribe();
     const captureOpts = this.buildVideoCaptureOptions(effectiveCaptureTier, this.activeCameraDeviceId);
     if (this.room.options) {
       this.room.options.videoCaptureDefaults = captureOpts;
@@ -718,17 +722,69 @@ export class LiveKitService implements OnDestroy {
       effectiveCaptureTier !== '1440p60';
     if (cameraPub?.options?.simulcast !== simulcast) {
       // Explicit 1440p uses one encoder so lower layers don't compete with it.
-      // The browser can still scale down this stream under congestion.
+      // Let the encoder lower resolution under congestion and restore it as bandwidth recovers.
       const participant = this.room.localParticipant;
       await participant.unpublishTrack(track, false);
       await participant.publishTrack(track, {
         ...cameraPub?.options,
         simulcast,
-        degradationPreference: simulcast ? 'balanced' : 'maintain-resolution',
+        degradationPreference: simulcast ? 'balanced' : 'maintain-framerate',
         videoEncoding: { maxBitrate: spec.maxBitrate, maxFramerate: spec.frameRate },
       });
     }
     await this.capSenderBitrate(track, spec.maxBitrate, spec.frameRate);
+    if (!simulcast && this.room?.localParticipant.getTrackPublication(Track.Source.Camera)?.track === track) {
+      this.watchCameraBandwidth(track, spec.maxBitrate);
+    }
+  }
+
+  private watchCameraBandwidth(track: LocalVideoTrack, maxBitrate: number): void {
+    this.cameraAdaptation?.unsubscribe();
+    if (!track.sender) return;
+
+    let consecutiveSamples = 0;
+    let previousSender = track.sender;
+    const adaptation = timer(2000, 2000).pipe(exhaustMap(async () => {
+      const sender = track.sender;
+      if (!sender || track.isMuted) {
+        consecutiveSamples = 0;
+        return;
+      }
+      if (sender !== previousSender) {
+        previousSender = sender;
+        consecutiveSamples = 0;
+      }
+      try {
+        const stats = await sender.getStats();
+        if (adaptation.closed || track.sender !== sender || track.isMuted) return;
+        let selectedPairId: string | undefined;
+        stats.forEach((item: RTCTransportStats) => {
+          if (item.type === 'transport') selectedPairId = item.selectedCandidatePairId;
+        });
+        let bitrate: number | undefined;
+        stats.forEach((item: RTCIceCandidatePairStats, id) => {
+          if (id === selectedPairId && item.type === 'candidate-pair') bitrate = item.availableOutgoingBitrate;
+        });
+        const params = sender.getParameters();
+        const preservingResolution = params.degradationPreference === 'maintain-resolution';
+        // Reserve headroom for audio and WebRTC overhead, and avoid switching on a single sample.
+        const canSwitch = preservingResolution
+          ? bitrate !== undefined && bitrate <= maxBitrate
+          : bitrate !== undefined && bitrate >= maxBitrate * 1.25;
+        if (!canSwitch) {
+          consecutiveSamples = 0;
+          return;
+        }
+        if (++consecutiveSamples < (preservingResolution ? 2 : 3)) return;
+        consecutiveSamples = 0;
+        params.degradationPreference = preservingResolution ? 'maintain-framerate' : 'maintain-resolution';
+        await sender.setParameters(params);
+      } catch {
+        // Browsers without these WebRTC stats keep the smoother default.
+        consecutiveSamples = 0;
+      }
+    })).subscribe();
+    this.cameraAdaptation = adaptation;
   }
 
   private async capSenderBitrate(
@@ -846,6 +902,7 @@ export class LiveKitService implements OnDestroy {
   }
 
   private cleanup(): void {
+    this.cameraAdaptation?.unsubscribe();
     this.removeVisibilityListener();
     this.localVideoTrackSubject.next(null);
     this.localAudioTrackSubject.next(null);
